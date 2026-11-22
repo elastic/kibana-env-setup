@@ -218,6 +218,15 @@ if [[ -n "$SERVERLESS_TYPE" ]]; then
   esac
   SL_ES_PROJECT_TYPE="${SERVERLESS_ES_PROJECT_TYPE:-$SL_ES_PROJECT_TYPE}"
 
+  # UIAM token expiration: `es serverless` declares --uiam-ephemeral-token-expiration as a string
+  # option, so getopts fills "" when it isn't passed and the range check fails with
+  # "expiration []" (UIAM is on by default → every start). Pass UIAM's own default (PT5M).
+  # Override with SERVERLESS_UIAM_TOKEN_EXPIRATION=<ISO-8601 duration> in ~/.kibana-dev.conf;
+  # set it to an empty string to omit the flag (e.g. once Kibana fixes the default).
+  SL_UIAM_EXP="${SERVERLESS_UIAM_TOKEN_EXPIRATION-PT5M}"
+  SL_UIAM_ARGS=()
+  [[ -n "$SL_UIAM_EXP" ]] && SL_UIAM_ARGS=(--uiam-ephemeral-token-expiration="$SL_UIAM_EXP")
+
   # --kill: `es serverless` refuses to start while containers from an earlier run exist.
   # Only one serverless ES can run at a time anyway (fixed container names), so any
   # leftover/other serverless ES is stopped on startup.
@@ -226,6 +235,7 @@ if [[ -n "$SERVERLESS_TYPE" ]]; then
     --kill \
     --projectType "${SL_ES_PROJECT_TYPE}" \
     --port "${ES_PORT}" \
+    ${SL_UIAM_ARGS[@]+"${SL_UIAM_ARGS[@]}"} \
     2>&1 | tee "$LOGFILE"   # no -a: serverless nodes are chatty and nothing reads this log (readiness polls HTTP)
 elif [[ "$USE_REMOTE_ES" == true ]]; then
   echo "▶ Remote ES detected: ${ES_HOST_LINE}"

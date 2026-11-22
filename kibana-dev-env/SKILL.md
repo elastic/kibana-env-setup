@@ -198,8 +198,10 @@ cluster instead of `host.docker.internal`.
 
 **Serverless** — `--serverless[=oblt|security|es]` (default `oblt`) writes a minimal
 `kibana.dev.yml` with a `# Serverless: <type>` marker and an `https://localhost:<es-port>`
-host. `kbn-start.sh` detects it, runs `yarn es serverless --kill --projectType <mapped> --port <es-port>`
-(Docker, HTTPS; `oblt`→`observability`, `es`→`elasticsearch`) in pane 0, waits for ES
+host. `kbn-start.sh` detects it, runs `yarn es serverless --kill --projectType <mapped> --port <es-port> --uiam-ephemeral-token-expiration=PT5M`
+(Docker, HTTPS; `oblt`→`observability`, `es`→`elasticsearch`; the UIAM flag works around a
+Kibana bug where the unset string option becomes `""` and fails with "expiration []" —
+override via `SERVERLESS_UIAM_TOKEN_EXPIRATION` in `~/.kibana-dev.conf`, empty omits it) in pane 0, waits for ES
 health, then starts `yarn serverless-<type>` in pane 1. Serverless Kibana needs the mock
 IdP, so `--mockIdpPlugin.enabled=false` is dropped from `KBN_EXTRA_ARGS` (otherwise it
 dies with "`xpack.security.uiam.enabled` must be `true`"). Only one serverless session at
