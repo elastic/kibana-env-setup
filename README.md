@@ -185,7 +185,7 @@ Each session has the same window structure:
 |---|---|---|
 | 0 | servers | left: ES + bootstrap · right: Kibana (auto-started). Detects remote ES and skips local ES. |
 | 1 | cursor | left: cursor-agent · right: shell |
-| 2 | scripts | left: `run-data synthetics` · right: `run-data slo` (pre-populated, press Enter to run) |
+| 2 | scripts | left: `run-data synthetics` · middle: `run-data slo` · right: `run-data apm` (synthtrace `simple_trace --live`) (pre-populated, press Enter to run) |
 | 3 | git | single pane |
 | 4 | editor | single pane |
 
@@ -320,6 +320,15 @@ run-data.sh slo          # ingest SLO fake_stack data via data_forge.js
 run-data.sh synthetics   # create synthetics private location (Fleet Server + Agent)
 run-data.sh fleet-reset  # wipe all Fleet state (monitors, private locations, agents, policies, .fleet-* indices)
 ```
+
+**Another Kibana space:** add `--space <id>` (or `RUN_DATA_SPACE=<id>`) to any `synthetics` command. The space is created if missing, and Kibana APIs run under `/s/<id>/…`.
+
+```bash
+run-data.sh synthetics --space team-a            # private location + agent policy + enrolled agent in that space
+run-data.sh synthetics monitors --space team-a   # monitors in that space (--minimal / --allow-unenrolled work too)
+```
+
+The per-space agent is `elastic-agent-<space>-<port>` and enrolls through the instance's existing Fleet Server (reused if running, so the default-space containers are untouched); `reset` / `dev-start.sh kill` remove it. `break`/`fix` run against the chosen space; `reset` always covers the whole instance; `--legacy` is default-space only. If agent-policy creation fails in a non-default space, enable Fleet space awareness in `kibana.dev.yml`: `xpack.fleet.enableExperimental: ['useSpaceAwareness']`.
 
 **Multiple Kibanas / persistent containers:** the Kibana private-location script hardcodes Fleet Server port 8220 and `docker run --rm`, so only one instance can use it and its containers vanish when Docker stops. `run-data.sh synthetics` therefore starts its own `fleet-server-<port>` / `elastic-agent-<port>` containers for every instance, on a Fleet Server port derived from the Kibana port (`8220 + port − 5601`, e.g. 5601 → 8220, 5607 → 8226), with `--restart unless-stopped` so they survive Docker restarts. `run-data.sh synthetics --legacy` runs the stock Kibana script instead (fallback). `reset`, `dev-start.sh kill <branch>` and `switch` remove only that instance's containers. Re-run `run-data synthetics` after an ES data reset or a branch/version switch (stale enrollment, pinned image version). `dev-start.sh` writes the matching port into the `xpack.fleet.fleetServerHosts` entry of `kibana.dev.yml` (template placeholder `__FLEET_SERVER_PORT__`); worktrees generated earlier still have `8220` there and must be edited to their port (and Kibana restarted), otherwise agents check in to the wrong Fleet Server and stay "Updating". `run-data synthetics` detects this mismatch (Kibana's default Fleet Server host vs. this instance's port), aborts before starting containers and prints the exact fix. The host is preconfigured, so the Fleet API can't change it (403) — edit `kibana.dev.yml`, then `run-data synthetics reset` → restart Kibana → `run-data synthetics`.
 

@@ -252,7 +252,10 @@ the developer to navigate there manually.
 
 ```bash
 run-data slo                            # Ingest SLO fake_stack data via data_forge.js
+run-data apm [scenario]                 # Live APM data via synthtrace (default: simple_trace)
 run-data synthetics                     # Create synthetics private location (Fleet Server + Agent)
+run-data synthetics --space <id>        # Same, in another Kibana space (created if missing; extra agent elastic-agent-<id>-<port>, reuses the Fleet Server)
+run-data synthetics monitors --space <id>  # Create monitors in that space (also: --minimal, --allow-unenrolled)
 run-data synthetics break <scenario>    # Trigger a Synthetics failure scenario
 run-data synthetics fix <scenario>      # Restore from a failure scenario
 run-data synthetics reset               # Wipe all Fleet + Synthetics state (monitors, locations, agents, agent records, policies, .fleet-* indices, API key, orphaned data)

@@ -18,6 +18,9 @@
 //      --elasticsearch-username elastic \
 //      --elasticsearch-password changeme \
 //      [--minimal]          # 4 monitors (1 per type) instead of ~40
+//      [--space ID]         # create the monitors in this Kibana space (default: "default").
+//                           # The space must already exist; private locations and agents are
+//                           # discovered in that space too (run-data creates the space for you).
 //      [--remote-only]      # CCS testing: do NOT touch Kibana; only write mock result
 //                           # docs to --elasticsearch-host (point it at the REMOTE ES).
 //                           # A Kibana whose CCS settings include that cluster shows
@@ -80,6 +83,7 @@ function parseArgs() {
   }
   return {
     kibanaUrl: opts.kibana_url || 'http://localhost:5601',
+    space: opts.space || 'default',
     kibanaUsername: opts.kibana_username || 'elastic',
     kibanaPassword: opts.kibana_password || 'changeme',
     esHost: opts.elasticsearch_host || 'http://localhost:9200',
@@ -140,7 +144,10 @@ function request(baseUrl, path, method, body, username, password) {
 }
 
 function kibanaApi(path, method = 'GET', body = null) {
-  return request(config.kibanaUrl, path, method, body, config.kibanaUsername, config.kibanaPassword);
+  // Non-default spaces are addressed with a /s/<space> prefix. It must be added to the path
+  // (not the base URL): new URL('/api/x', 'http://h/s/foo') drops the base path.
+  const spacePath = config.space && config.space !== 'default' ? `/s/${config.space}${path}` : path;
+  return request(config.kibanaUrl, spacePath, method, body, config.kibanaUsername, config.kibanaPassword);
 }
 
 // ── Logging helpers ─────────────────────────────────────────
@@ -716,7 +723,7 @@ async function ingestMockData(monitorsOverride) {
           config_id: configId,
           ...(!config.noTags && Array.isArray(m.tags) && m.tags.length ? { tags: m.tags } : {}),
           meta: {
-            space_id: 'default',
+            space_id: config.space,
           },
           ...(config.remoteKibanaUrl ? { kibanaUrl: config.remoteKibanaUrl } : {}),
         };
@@ -840,6 +847,7 @@ async function ingestMockData(monitorsOverride) {
 async function main() {
   console.log('🔧  generate-monitors.js — Synthetics monitor generator');
   console.log(`   Kibana: ${config.kibanaUrl}`);
+  console.log(`   Space:  ${config.space}`);
   console.log(`   ES:     ${config.esHost}`);
   console.log(`   Mode:   ${config.minimal ? 'minimal (4 monitors)' : 'full (~38 monitors)'}`);
   if (config.remoteOnly) console.log('   Remote-only: results go to ES only, Kibana is not touched');

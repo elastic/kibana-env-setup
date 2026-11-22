@@ -4,6 +4,7 @@
 #
 #  USAGE:
 #    run-data slo [good|bad|mixed]            → ingest SLO fake_stack data (default: good)
+#    run-data apm [scenario]                  → live APM data via synthtrace (default: simple_trace)
 #    run-data synthetics --legacy             → same, but via the stock Kibana script (fallback; --rm containers, port 8220)
 #    run-data synthetics                     → create synthetics private location
 #    run-data synthetics monitors            → create ~40 monitors + mock data (idempotent, uses existing locations)
@@ -13,6 +14,11 @@
 #    run-data synthetics fix <scenario>      → restore from a failure scenario
 #    run-data synthetics fix public-locations → migrate monitors off broken public locations
 #    run-data synthetics reset               → wipe all Fleet + Synthetics state
+#
+#  Any synthetics command accepts --space <id> (or RUN_DATA_SPACE=<id>) to target another Kibana space:
+#    run-data synthetics --space team-a            → create space (if missing) + private location + enroll an agent in it
+#    run-data synthetics monitors --space team-a   → create monitors in that space
+#    (break/fix also run against that space; reset always covers the whole instance; --legacy is default-space only)
 #
 #  Reads Kibana port and ES host from config/kibana.dev.yml automatically.
 #  Works with both local ES (localhost) and remote ES (oblt-cli / cloud).
@@ -71,8 +77,18 @@ fi
 # elasticsearch.password is kibana_system_user's, not the superuser's — so
 # without this override the heartbeat/API-key calls 401 on a remote cluster.
 #   e.g. DATA_USERNAME=admin DATA_PASSWORD='<admin-pw>' run-data ...
-DATA_USERNAME="${DATA_USERNAME:-elastic}"
-DATA_PASSWORD="${DATA_PASSWORD:-$ES_PASSWORD}"
+#
+# Serverless worktrees (kibana.dev.yml has a "# Serverless: <type>" marker, written by
+# dev-start.sh --serverless) use the fixed dev superuser `elastic_serverless` —
+# the `elastic` user doesn't exist there (401 on /_security/_authenticate). Same
+# overrides as kbn-start.sh: SERVERLESS_ES_USER / SERVERLESS_ES_PASS.
+if grep -q "^# Serverless:" "$YML" 2>/dev/null; then
+  DATA_USERNAME="${DATA_USERNAME:-${SERVERLESS_ES_USER:-elastic_serverless}}"
+  DATA_PASSWORD="${DATA_PASSWORD:-${SERVERLESS_ES_PASS:-changeme}}"
+else
+  DATA_USERNAME="${DATA_USERNAME:-elastic}"
+  DATA_PASSWORD="${DATA_PASSWORD:-$ES_PASSWORD}"
+fi
 
 echo "📋  Config from $YML:"
 echo "    Kibana → http://localhost:${KIBANA_PORT}"
@@ -97,6 +113,34 @@ wait_for_kibana() {
   done
   echo "✅  Kibana is ready on port ${KIBANA_PORT}."
 }
+
+# ── Kibana space (optional) ───────────────────────────────
+# `--space <id>` (anywhere on the command line) or RUN_DATA_SPACE=<id> targets a non-default
+# Kibana space for `run-data synthetics` (private location + agent enrollment, monitors, break/fix).
+# Kibana APIs are then called under /s/<id>/…; the space is created if it doesn't exist.
+#   e.g. run-data synthetics --space team-a
+#        run-data synthetics monitors --space team-a --minimal
+SPACE="${RUN_DATA_SPACE:-default}"
+_rd_args=()
+while (( $# )); do
+  case "$1" in
+    --space)
+      if [[ -z "$2" || "$2" == --* ]]; then
+        echo "❌  --space needs a space id (e.g. --space team-a)."
+        exit 1
+      fi
+      SPACE="$2"; shift 2 ;;
+    --space=*) SPACE="${1#--space=}"; shift ;;
+    *) _rd_args+=("$1"); shift ;;
+  esac
+done
+set -- "${_rd_args[@]}"
+if [[ ! "$SPACE" =~ ^[a-z0-9_-]+$ ]]; then
+  echo "❌  Invalid space id '$SPACE' (Kibana space ids: lowercase letters, numbers, _ and -)."
+  exit 1
+fi
+SPACE_PATH=""
+[[ "$SPACE" != "default" ]] && SPACE_PATH="/s/${SPACE}"
 
 # ── Commands ──────────────────────────────────────────────
 case "$1" in
@@ -129,11 +173,58 @@ case "$1" in
       --elasticsearch-password "${DATA_PASSWORD}"
     ;;
 
+  apm)
+    wait_for_kibana
+    # APM data via synthtrace (live). Optional second arg: scenario (default simple_trace).
+    #   e.g. run-data apm  /  run-data apm other_scenario
+    # Credentials go in the URLs (URL-encoded), as synthtrace expects.
+    local scenario="${2:-simple_trace}"
+    local enc_user enc_pass es_target kbn_target
+    enc_user=$(python3 -c "import sys,urllib.parse as u; print(u.quote(sys.argv[1], safe=''))" "$DATA_USERNAME")
+    enc_pass=$(python3 -c "import sys,urllib.parse as u; print(u.quote(sys.argv[1], safe=''))" "$DATA_PASSWORD")
+    es_target="${ES_HOST%%://*}://${enc_user}:${enc_pass}@${ES_HOST#*://}"
+    kbn_target="http://${enc_user}:${enc_pass}@localhost:${KIBANA_PORT}"
+    # Local serverless ES is HTTPS with a self-signed dev cert → skip TLS verification (local only)
+    local tls_env=()
+    [[ "$ES_HOST" == https://localhost* || "$ES_HOST" == https://127.0.0.1* ]] && tls_env=(NODE_TLS_REJECT_UNAUTHORIZED=0)
+    echo "📈  APM synthtrace scenario: $scenario (live)"
+    echo "    --target ${es_target/:${enc_pass}@/:***@}"
+    echo "    --kibana ${kbn_target/:${enc_pass}@/:***@}"
+    env "${tls_env[@]}" node scripts/synthtrace "$scenario" --live \
+      --target="$es_target" \
+      --kibana="$kbn_target"
+    ;;
+
   synthetics)
     wait_for_kibana
-    local KIBANA_URL="http://localhost:${KIBANA_PORT}"
+    # KIBANA_BASE = host only (Fleet setup/server, status, scripts that take their own space flag);
+    # KIBANA_URL  = host + /s/<space> (space-aware APIs: monitors, private locations, agents, policies).
+    local KIBANA_BASE="http://localhost:${KIBANA_PORT}"
+    local KIBANA_URL="${KIBANA_BASE}${SPACE_PATH}"
     local AUTH="${DATA_USERNAME}:${DATA_PASSWORD}"
     local ES_AUTH="${DATA_USERNAME}:${DATA_PASSWORD}"
+
+    # Create the target space if it doesn't exist yet (no-op for the default space).
+    _synth_ensure_space() {
+      [[ "$SPACE" == "default" ]] && return 0
+      local code
+      code=$(curl -s -o /dev/null -w "%{http_code}" "$KIBANA_BASE/api/spaces/space/$SPACE" \
+        -H "kbn-xsrf: true" -u "$AUTH" 2>/dev/null)
+      if [[ "$code" == "200" ]]; then
+        echo "✓ Space '$SPACE' exists"
+        return 0
+      fi
+      code=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$KIBANA_BASE/api/spaces/space" \
+        -H "kbn-xsrf: true" -H "Content-Type: application/json" -u "$AUTH" \
+        -d "{\"id\":\"$SPACE\",\"name\":\"$SPACE\"}" 2>/dev/null)
+      if [[ "$code" == "200" ]]; then
+        echo "✓ Created space '$SPACE'"
+      else
+        echo "❌  Could not create space '$SPACE' (HTTP $code)."
+        return 1
+      fi
+    }
+    [[ "$SPACE" != "default" ]] && echo "🗂  Space: ${SPACE}"
 
     # ── Helpers for synthetics break/fix ──────────────────────
 
@@ -506,7 +597,7 @@ json.dump(item, sys.stdout)
         public-locations)
           echo "🔧  Fix: Broken public Synthetics locations (expired TLS / sync 401)"
           local setup_dir="${0:A:h}"
-          QA_BASE_URL="$KIBANA_URL" \
+          QA_BASE_URL="$KIBANA_BASE" \
           QA_ADMIN_USERNAME="$DATA_USERNAME" \
           QA_ADMIN_PASSWORD="$DATA_PASSWORD" \
           node "$setup_dir/qa/fix-broken-public-locations.mjs" --reset "$@"
@@ -681,9 +772,10 @@ for item in data.get('items', []):
         agent-unenrolled)
           echo "🔧  Fix: Agent Unenrolled"
           echo "   Re-enrolling requires the full synthetics setup..."
+          [[ "$SPACE" != "default" ]] && echo "   ⚠ The stock script has no space support — it enrolls in the default space. Use 'run-data synthetics --space $SPACE' instead."
           node x-pack/scripts/synthetics_private_location.js \
             --elasticsearch-host "${ES_HOST}" \
-            --kibana-url "$KIBANA_URL" \
+            --kibana-url "$KIBANA_BASE" \
             --kibana-username "${DATA_USERNAME}" \
             --kibana-password "${DATA_PASSWORD}"
           echo "   ✅ Agent re-enrolled."
@@ -748,6 +840,11 @@ for item in data.get('items', []):
         ;;
       reset)
         echo "🧹  Reset — clearing all Fleet + Synthetics state"
+        # Reset is instance-wide (all Fleet SOs + ES indices), so ignore --space: use the host root.
+        # Note: monitors in non-default spaces aren't listed by the default-space API call below;
+        # their saved objects go away with the .kibana_ingest_* wipe / a fresh ES.
+        [[ "$SPACE" != "default" ]] && echo "   (--space ignored: reset always covers the whole instance)"
+        KIBANA_URL="$KIBANA_BASE"
         echo ""
 
         # 0. Stop and remove Fleet Server / Elastic Agent Docker containers
@@ -764,7 +861,7 @@ for item in data.get('items', []):
         #   always                       → fleet-server-<port> / elastic-agent-<port>
         #   first instance (FLEET_PORT 8220) → also legacy/stock unnamed containers (random names)
         local rd_fleet_port=$(( 8220 + KIBANA_PORT - 5601 ))
-        local rd_suffix_re='^(fleet-server|elastic-agent)-[0-9]+$'
+        local rd_suffix_re='^(fleet-server|elastic-agent)-([a-z0-9_-]+-)?[0-9]+$'   # also per-space agents: elastic-agent-<space>-<port>
         for cid in $(_rd_timeout 15 docker ps -a --format '{{.ID}} {{.Names}} {{.Image}}' 2>/dev/null \
                      | grep -iE 'fleet.server|elastic.agent' \
                      | awk -v port="$KIBANA_PORT" -v first="$(( rd_fleet_port <= 8220 ))" -v re="$rd_suffix_re" '
@@ -979,8 +1076,11 @@ except: pass
             --minimal|--allow-unenrolled) monitor_flags+=("$mflag") ;;
           esac
         done
+        _synth_ensure_space || return 1
+        # generate-monitors.js adds the /s/<space> prefix itself, so it gets the host-only URL
         node "$SCRIPT_DIR/generate-monitors.js" \
-          --kibana-url "$KIBANA_URL" \
+          --kibana-url "$KIBANA_BASE" \
+          --space "$SPACE" \
           --kibana-username "${DATA_USERNAME}" \
           --kibana-password "${DATA_PASSWORD}" \
           --elasticsearch-host "${ES_HOST}" \
@@ -992,6 +1092,20 @@ except: pass
         # `run-data synthetics --legacy` → use the stock Kibana script (see below)
         local USE_LEGACY_PL=false
         [[ "$2" == "--legacy" ]] && USE_LEGACY_PL=true
+        # Serverless ES has no /_fleet/_fleet_msearch, which a self-hosted Fleet Server needs for
+        # agent check-in → the agent hangs in "Updating". Fail fast instead of timing out later.
+        if grep -q "^# Serverless:" "$YML" 2>/dev/null; then
+          echo "❌  Private locations aren't supported on local serverless: a Docker Fleet Server can't"
+          echo "    run against serverless ES (/_fleet/_fleet_msearch is not available there)."
+          echo "    Use a stateful worktree (dev-start.sh switch <branch>, no --serverless), --remote"
+          echo "    against a stateful oblt-cli cluster, or the cloud project's own Kibana (Elastic-managed Fleet)."
+          return 1
+        fi
+        if [[ "$USE_LEGACY_PL" == true && "$SPACE" != "default" ]]; then
+          echo "❌  --legacy (stock Kibana script) has no space support. Drop --legacy to use --space $SPACE."
+          return 1
+        fi
+        _synth_ensure_space || return 1
         # ── Pre-flight checks (local AND remote) ─────────────────────────
         # The Kibana script launches Fleet Server in Docker and waits ~120s for it to
         # become healthy. Most failures come from the things checked below.
@@ -1006,7 +1120,7 @@ except: pass
         local stale
         stale=$(_rd_timeout 15 docker ps -a --format '{{.ID}} {{.Names}} {{.Image}}' 2>/dev/null \
                 | grep -iE 'fleet.server|elastic.agent' \
-                | grep -vE " (fleet-server|elastic-agent)-[0-9]+ ")   # named per-instance containers: recreated below
+                | grep -vE " (fleet-server|elastic-agent)-([a-z0-9_-]+-)?[0-9]+ ")   # named per-instance (and per-space) containers: recreated below
         if [[ -n "$stale" && "$USE_LEGACY_PL" == true ]]; then
           echo "⚠  Found existing Fleet/Agent container(s) that may block port 8220:"
           echo "$stale" | sed 's/^/     /'
@@ -1021,7 +1135,7 @@ except: pass
         #     and `elastic-agent-complete` (synthetics agent). Throttled to once per 12h;
         #     set RUN_DATA_SKIP_PULL=1 to skip.
         local agent_ver
-        agent_ver=$(curl -s --max-time 10 -u "$AUTH" "$KIBANA_URL/api/status" 2>/dev/null \
+        agent_ver=$(curl -s --max-time 10 -u "$AUTH" "$KIBANA_BASE/api/status" 2>/dev/null \
           | python3 -c "import sys,json; print(json.load(sys.stdin)['version']['number'] + '-SNAPSHOT')" 2>/dev/null)
         if [[ -n "$agent_ver" && "${RUN_DATA_SKIP_PULL:-0}" != "1" ]]; then
           local pull_stamp="${TMPDIR:-/tmp}/run-data-agent-pull-${agent_ver}.stamp" img pulled=false
@@ -1060,7 +1174,7 @@ except: pass
         #    integration: fleet-server-policy" until the ~120s timeout kills it (exit 143).
         echo "Ensuring Fleet is initialised…"
         local fleet_resp
-        fleet_resp=$(curl -s -X POST "${KIBANA_URL}/api/fleet/setup" \
+        fleet_resp=$(curl -s -X POST "${KIBANA_BASE}/api/fleet/setup" \
           -H "kbn-xsrf: true" -H "content-type: application/json" \
           -u "${DATA_USERNAME}:${DATA_PASSWORD}" --max-time 30 2>&1)
         if echo "$fleet_resp" | grep -q '"isInitialized":true'; then
@@ -1073,7 +1187,7 @@ except: pass
         local fsp_code="" fsp_try
         for fsp_try in {1..30}; do
           fsp_code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 \
-            "${KIBANA_URL}/api/fleet/agent_policies/fleet-server-policy" \
+            "${KIBANA_BASE}/api/fleet/agent_policies/fleet-server-policy" \
             -H "kbn-xsrf: true" -u "${DATA_USERNAME}:${DATA_PASSWORD}" 2>/dev/null)
           [[ "$fsp_code" == "200" ]] && break
           sleep 2
@@ -1102,7 +1216,7 @@ except: pass
         # sits "Updating" with "connection refused". Preconfigured hosts can't be edited via the API.
         # Echoes the configured host URLs on mismatch; nothing when they match or can't be read.
         _fleet_host_mismatch() {
-          curl -s --max-time 10 "$KIBANA_URL/api/fleet/fleet_server_hosts" -H "kbn-xsrf: true" -u "$AUTH" 2>/dev/null \
+          curl -s --max-time 10 "$KIBANA_BASE/api/fleet/fleet_server_hosts" -H "kbn-xsrf: true" -u "$AUTH" 2>/dev/null \
             | python3 -c "
 import sys, json
 try:
@@ -1136,7 +1250,7 @@ except Exception:
         if [[ "$USE_LEGACY_PL" == true ]]; then
         node x-pack/scripts/synthetics_private_location.js \
           --elasticsearch-host "${ES_HOST}" \
-          --kibana-url "$KIBANA_URL" \
+          --kibana-url "$KIBANA_BASE" \
           --kibana-username "${DATA_USERNAME}" \
           --kibana-password "${DATA_PASSWORD}" 2>&1
         exit_code=$?
@@ -1144,7 +1258,15 @@ except Exception:
         echo "▶ Kibana :${KIBANA_PORT} → own Fleet Server on host port ${FLEET_PORT} (persistent containers; --legacy uses the stock script)"
         exit_code=0
         local fs_name="fleet-server-${KIBANA_PORT}" ag_name="elastic-agent-${KIBANA_PORT}"
-        local d_kibana="${KIBANA_URL/localhost/host.docker.internal}"
+        # Non-default space: one extra Agent per space (elastic-agent-<space>-<port>, still ending in
+        # -<port> so reset / dev-start kill clean it up) that enrolls through the instance's
+        # existing Fleet Server — the default-space containers are left untouched.
+        local fs_reuse=false
+        if [[ "$SPACE" != "default" ]]; then
+          ag_name="elastic-agent-${SPACE}-${KIBANA_PORT}"
+          [[ "$(docker inspect -f '{{.State.Running}}' "$fs_name" 2>/dev/null)" == "true" ]] && fs_reuse=true
+        fi
+        local d_kibana="${KIBANA_BASE/localhost/host.docker.internal}"   # Fleet Server talks to the host root, not a space
         local d_es="${ES_HOST/localhost/host.docker.internal}"
         d_es="${d_es/127.0.0.1/host.docker.internal}"
         local pl_label="Default location $(uuidgen | tr 'A-Z' 'a-z')"
@@ -1178,11 +1300,13 @@ except Exception:
         fi
         if [[ $exit_code -eq 0 ]]; then
           local agent_img_ver="$agent_ver"
-          [[ -z "$agent_img_ver" ]] && agent_img_ver="$(curl -s --max-time 10 -u "$AUTH" "$KIBANA_URL/api/status" \
+          [[ -z "$agent_img_ver" ]] && agent_img_ver="$(curl -s --max-time 10 -u "$AUTH" "$KIBANA_BASE/api/status" \
             | python3 -c "import sys,json; print(json.load(sys.stdin)['version']['number'] + '-SNAPSHOT')" 2>/dev/null)"
-          docker rm -f "$fs_name" "$ag_name" >/dev/null 2>&1
+          docker rm -f "$ag_name" >/dev/null 2>&1
+          [[ "$fs_reuse" != true ]] && docker rm -f "$fs_name" >/dev/null 2>&1
+          [[ "$fs_reuse" == true ]] && echo "✓ Reusing running Fleet Server ${fs_name} (:${FLEET_PORT})"
           # --restart unless-stopped (not --rm): survives Docker Desktop restarts
-          if ! docker run -d --name "$fs_name" --restart unless-stopped \
+          if [[ "$fs_reuse" != true ]] && ! docker run -d --name "$fs_name" --restart unless-stopped \
               -e FLEET_SERVER_ENABLE=1 -e "FLEET_SERVER_ELASTICSEARCH_HOST=${d_es}" \
               -e FLEET_SERVER_POLICY_ID=fleet-server-policy -e FLEET_INSECURE=1 \
               -e "KIBANA_HOST=${d_kibana}" -e "KIBANA_USERNAME=${DATA_USERNAME}" \
@@ -1222,6 +1346,11 @@ except Exception:
           echo "     125  docker run failed: Docker down, stale container/port 8220, image pull failed"
           echo "     143  Fleet Server timed out (~120s): fleet-server-policy missing (restart Kibana),"
           echo "          ES/Kibana unreachable from the container, or snapshot image/version mismatch"
+          if [[ "$SPACE" != "default" ]]; then
+            echo "     Space '$SPACE': agent policies/enrollment keys are space-scoped only when Fleet space awareness"
+            echo "          is on — if policy/location creation failed, add to config/kibana.dev.yml and restart Kibana:"
+            echo "            xpack.fleet.enableExperimental: ['useSpaceAwareness']"
+          fi
           echo "     Debug: docker events (look for kill signal=15), or stream logs while it runs:"
           echo "       docker logs -f \$(docker ps -q --filter ancestor=<elastic-agent image>)"
           echo "   See kibana-dev-env/references/troubleshooting.md → \"Synthetics private location fails\""
@@ -1945,6 +2074,9 @@ if ts:
         echo "  reset       Wipe all Fleet + Synthetics state"
         echo "  heartbeat <c>  k8s autodiscovery heartbeat monitors (up/deploy/annotate/verify/clear/status/reset)"
         echo ""
+        echo "  --space <id>  (any command) target another Kibana space, created if missing, e.g.:"
+        echo "                run-data synthetics --space team-a   /   run-data synthetics monitors --space team-a"
+        echo ""
         echo "Run 'run-data synthetics break help' for scenario list."
         echo "Run 'run-data synthetics heartbeat' for the heartbeat subcommands."
         exit 1
@@ -1953,7 +2085,7 @@ if ts:
     ;;
 
   *)
-    echo "Usage: run-data [slo|synthetics]"
+    echo "Usage: run-data [slo|apm|synthetics]"
     exit 1
     ;;
 esac
