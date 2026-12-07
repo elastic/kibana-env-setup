@@ -1,29 +1,38 @@
 import type { SloSpec, StarterSet } from './types.ts';
 
-/** Availability SLO on fake_stack: requests below HTTP 500 out of all requests with a status code. */
-const fakeStackAvailabilitySlo = (setId: string): SloSpec => ({
+/** Where data_forge writes fake_stack: plain indices kbn-data-forge-fake_stack.<component>-<YYYY-MM-01>. */
+const FAKE_STACK_INDICES = 'kbn-data-forge-fake_stack.*';
+
+/**
+ * Availability SLO on fake_stack: requests below HTTP 500 out of all requests with a status code.
+ * slo-healthy and slo-burning write to the same indices, so each SLO only counts events
+ * labelled with its own scenario (run-data.sh passes --scenario good|bad).
+ */
+const fakeStackAvailabilitySlo = (setId: string, scenario: 'good' | 'bad'): SloSpec => ({
   name: `fake_stack availability (${setId})`,
-  description: 'Created by the Kibana data hub: requests with HTTP status below 500 out of all requests.',
+  description: `Created by the Kibana data hub: requests with HTTP status below 500 out of all requests, counting only labels.scenario "${scenario}" events.`,
   indicator: {
     type: 'sli.kql.custom',
     params: {
       index: 'kbn-data-forge*',
       timestampField: '@timestamp',
-      filter: '',
+      filter: `labels.scenario : "${scenario}"`,
       good: 'http.response.status_code < 500',
       total: 'http.response.status_code : *',
     },
   },
   budgetingMethod: 'occurrences',
   timeWindow: { duration: '7d', type: 'rolling' },
-  objective: { target: 0.99 },
+  // Even the good template fails ~1 in 112 admin requests with HTTP 500 (MongoDB proxy timeout),
+  // so healthy data sits around 99.1%. A 99% target would flip between Healthy and Violated.
+  objective: { target: 0.95 },
 });
 
 /** data_forge fake_stack: a made-up web application of five components (kbn-data-forge source). */
 const fakeStack = (mode: 'good' | 'bad'): string[] => [
   'A made-up web application with five components, written as ECS logs to the kbn-data-forge* indices:',
   mode === 'good'
-    ? 'admin_console: a web admin app (logins, listing customers, creating and editing users), mostly successful with rare login errors and MongoDB timeouts.'
+    ? 'admin_console: a web admin app (logins, listing customers, creating and editing users). About 1% of requests fail with HTTP 500 (MongoDB proxy timeouts), plus occasional login errors, so availability sits around 99%.'
     : 'admin_console: a web admin app where every request fails with HTTP 500 (MongoDB connection error).',
   mode === 'good'
     ? 'message_processor: a queue worker logging "Processed X messages out of Y", healthy 99% of the time.'
@@ -76,11 +85,17 @@ export const CATALOG: StarterSet[] = [
       description: 'fake_stack documents exist in the kbn-data-forge indices',
     },
     breakFixScenarios: [],
+    tryNext: [
+      'Open the SLO: within a few minutes it should show as Healthy, with most of its error budget left.',
+      'Compare with slo-burning to see a violated SLO and a firing burn-rate alert.',
+      'Create your own SLO on the same data, e.g. on message_processor messages processed vs received.',
+    ],
     explore: [
       { label: 'SLO list', path: '/app/slos' },
       { label: 'Create another SLO on this data', path: '/app/slos/create' },
     ],
-    resources: { slo: fakeStackAvailabilitySlo('slo-healthy'), burnRateRule: false },
+    resources: { slo: fakeStackAvailabilitySlo('slo-healthy', 'good'), burnRateRule: false },
+    dataReset: { indexPattern: FAKE_STACK_INDICES, sharedWith: ['slo-burning'] },
   },
   {
     id: 'slo-burning',
@@ -108,11 +123,17 @@ export const CATALOG: StarterSet[] = [
       description: 'fake_stack documents exist in the kbn-data-forge indices',
     },
     breakFixScenarios: [],
+    tryNext: [
+      'Open the SLO: within a few minutes it should show as Violated, with its error budget used up.',
+      'Open the burn-rate rule: after 2 to 3 minutes it should have an active alert. The Alerts page lists it too.',
+      'Open the alert to see the alert details page, which is what the burn-rate rule produces.',
+    ],
     explore: [
       { label: 'SLO list', path: '/app/slos' },
       { label: 'Alerts', path: '/app/observability/alerts' },
     ],
-    resources: { slo: fakeStackAvailabilitySlo('slo-burning'), burnRateRule: true },
+    resources: { slo: fakeStackAvailabilitySlo('slo-burning', 'bad'), burnRateRule: true },
+    dataReset: { indexPattern: FAKE_STACK_INDICES, sharedWith: ['slo-healthy'] },
   },
   {
     id: 'synthetics-minimal',
@@ -165,6 +186,11 @@ export const CATALOG: StarterSet[] = [
       description: 'monitor check results exist in synthetics-*',
     },
     breakFixScenarios: SYNTHETICS_SCENARIOS,
+    tryNext: [
+      'Open the Synthetics overview: four monitors (HTTP, TCP, ICMP, browser) with results.',
+      'Check that the agent is Healthy in Fleet > Agents. Mock results can look Up even when it is not.',
+      'Try a failure scenario from a terminal in the worktree: run-data synthetics break agent-offline, look at the app, then run-data synthetics fix agent-offline.',
+    ],
     explore: [{ label: 'Synthetics monitors overview', path: '/app/synthetics' }],
     notes:
       'Mock results can show monitors as Up while the agent is unhealthy. Trust the agent health check, not the Up status.',
@@ -201,6 +227,11 @@ export const CATALOG: StarterSet[] = [
       description: 'trace documents exist in traces-apm*',
     },
     breakFixScenarios: [],
+    tryNext: [
+      'Open the APM service inventory: three synth-node services, each with about half of its transactions failing.',
+      'Open a service and look at its Errors tab: one error group, index_not_found_exception.',
+      'Open a transaction to see a trace waterfall with an Elasticsearch span and a custom span.',
+    ],
     explore: [{ label: 'APM service inventory', path: '/app/apm/services' }],
   },
 ];

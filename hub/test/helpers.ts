@@ -30,6 +30,7 @@ export function fakeSet(steps: Array<[string, boolean]>, requires: StarterSet['r
     steps: steps.map(([script, longRunning], i) => ({ description: `step ${i + 1}`, args: [script], longRunning })),
     verify: { indexPattern: 'fake*', description: 'fake' },
     breakFixScenarios: [],
+    tryNext: [],
     explore: [],
   };
 }

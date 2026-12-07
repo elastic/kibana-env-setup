@@ -28,8 +28,15 @@ export interface StarterSet {
   };
   /** `run-data synthetics break|fix <scenario>` ids that apply to this set. */
   breakFixScenarios: string[];
+  /** What to try once the set is ready, in plain words for someone new to the area. */
+  tryNext: string[];
   /** Kibana pages worth opening once the data is in. Paths are relative to the Kibana URL. */
   explore: Array<{ label: string; path: string }>;
+  /**
+   * Indices reset_data may delete for this set. Plain indices only, deleted by exact name.
+   * sharedWith: other sets writing to the same indices, which lose their data too.
+   */
+  dataReset?: { indexPattern: string; sharedWith: string[] };
   /** Kibana objects created once data flows, so the scenario is ready to use. Tagged data-hub. */
   resources?: {
     slo: SloSpec;

@@ -197,6 +197,117 @@ export async function provisionForJob(
   }
 }
 
+export interface SloStatus {
+  name: string;
+  id: string;
+  url: string;
+  /** HEALTHY, DEGRADING, VIOLATED or NO_DATA, as Kibana computes it. */
+  status: string;
+  sliValue: number | null;
+  errorBudgetRemaining: number | null;
+  summaryUpdatedAt: string | null;
+}
+
+export interface RuleStatus {
+  name: string;
+  id: string;
+  url: string;
+  sloId: string | null;
+  enabled: boolean;
+  activeAlerts: number | null;
+  lastOutcome: string | null;
+}
+
+/** Reads back what Kibana says about the hub's SLOs and rules: status, SLI, budget, active alerts. */
+export async function resourcesStatus(
+  config: WorktreeConfig,
+  { request = httpRequest }: ResourceDeps = {}
+): Promise<{ slos: SloStatus[]; rules: RuleStatus[] }> {
+  const defs = await request(
+    'GET',
+    `${config.kibanaUrl}${SLO_API}/_definitions?tags=${HUB_TAG}&perPage=100`,
+    { ...config, headers: SLO_HEADERS }
+  );
+  if (defs.status !== 200) throw apiError('Searching SLOs', defs.status, defs.body);
+
+  const slos: SloStatus[] = [];
+  for (const def of (parse(defs.body).results ?? []) as Array<{ id: string; name: string }>) {
+    const res = await request('GET', `${config.kibanaUrl}${SLO_API}/${encodeURIComponent(def.id)}`, {
+      ...config,
+      headers: SLO_HEADERS,
+    });
+    const summary = res.status === 200 ? parse(res.body).summary : undefined;
+    slos.push({
+      name: def.name,
+      id: def.id,
+      url: `${config.kibanaUrl}/app/slos/${encodeURIComponent(def.id)}`,
+      status: summary?.status ?? 'UNKNOWN',
+      sliValue: summary?.sliValue ?? null,
+      errorBudgetRemaining: summary?.errorBudget?.remaining ?? null,
+      summaryUpdatedAt: summary?.summaryUpdatedAt ?? null,
+    });
+  }
+
+  const filter = encodeURIComponent(`alert.attributes.tags:"${HUB_TAG}"`);
+  const found = await request('GET', `${config.kibanaUrl}/api/alerting/rules/_find?filter=${filter}&per_page=100`, config);
+  if (found.status !== 200) throw apiError('Searching rules', found.status, found.body);
+  const rules: RuleStatus[] = ((parse(found.body).data ?? []) as any[]).map((rule) => ({
+    name: rule.name,
+    id: rule.id,
+    url: `${config.kibanaUrl}/app/rules/rule/${encodeURIComponent(rule.id)}`,
+    sloId: rule.params?.sloId ?? null,
+    enabled: rule.enabled !== false,
+    activeAlerts: rule.last_run?.alerts_count?.active ?? null,
+    lastOutcome: rule.last_run?.outcome ?? null,
+  }));
+
+  return { slos, rules };
+}
+
+export interface ResetResult {
+  deletedIndices: string[];
+  affectedSets: string[];
+}
+
+/**
+ * Deletes a set's ingested data so it can start fresh. Plain indices only, deleted by
+ * exact name (works with action.destructive_requires_name). Refuses while a job is still
+ * writing to them, because the generator would recreate the indices straight away.
+ */
+export async function resetData(
+  set: StarterSet,
+  config: WorktreeConfig,
+  jobs: Job[],
+  { request = httpRequest }: ResourceDeps = {}
+): Promise<ResetResult> {
+  if (!set.dataReset) throw new Error(`Resetting data is not supported for ${set.id} yet.`);
+  const affectedSets = [set.id, ...set.dataReset.sharedWith];
+  const writing = jobs.filter(
+    (j) => j.status === 'running' && j.worktree === config.name && affectedSets.includes(j.setId)
+  );
+  if (writing.length) {
+    throw new Error(
+      `Stop ${writing.map((j) => `${j.id} (${j.setId})`).join(', ')} first: it is still writing to ${set.dataReset.indexPattern}.`
+    );
+  }
+
+  const list = await request(
+    'GET',
+    `${config.esHost}/_cat/indices/${encodeURIComponent(set.dataReset.indexPattern)}?format=json&h=index`,
+    { ...config, timeoutMs: 15000 }
+  );
+  if (list.status !== 200) throw apiError('Listing indices', list.status, list.body);
+  const indices = ((parse(list.body) ?? []) as Array<{ index: string }>).map((i) => i.index).sort();
+
+  const deletedIndices: string[] = [];
+  for (const index of indices) {
+    const res = await request('DELETE', `${config.esHost}/${encodeURIComponent(index)}`, { ...config, timeoutMs: 30000 });
+    if (res.status !== 200) throw apiError(`Deleting ${index}`, res.status, res.body);
+    deletedIndices.push(index);
+  }
+  return { deletedIndices, affectedSets };
+}
+
 export interface CleanupResult {
   deletedRules: string[];
   deletedSlos: string[];

@@ -49,6 +49,8 @@ test('exposes the expected tools', async () => {
       'list_sets',
       'list_worktrees',
       'recommend',
+      'reset_data',
+      'resources_status',
       'run_set',
       'stop_job',
       'verify_set',
@@ -56,15 +58,26 @@ test('exposes the expected tools', async () => {
   );
 });
 
-test('recommend returns the burn-rate set first', async () => {
+test('recommend returns the burn-rate set first, with next steps', async () => {
   const { data } = await call('recommend', { useCase: 'SLO burn rate alerts' });
-  assert.equal(data[0].id, 'slo-burning');
+  assert.equal(data.recommendations[0].id, 'slo-burning');
+  assert.match(data.nextSteps[0], /Run slo-burning/);
 });
 
-test('list_worktrees never exposes credentials', async () => {
-  const { text } = await call('list_worktrees');
+test('list_worktrees reports which Kibana is up and never exposes credentials', async () => {
+  const { text, data } = await call('list_worktrees');
   assert.ok(!text.includes('topsecret'));
   assert.ok(!text.includes('"username"'));
+  assert.equal(data.worktrees[0].kibanaUp, true);
+  assert.match(data.nextSteps[0], /Kibana is up in: test-wt/);
+});
+
+test('offers a getting-started prompt and server instructions', async () => {
+  const { prompts } = await client.listPrompts();
+  assert.deepEqual(prompts.map((p) => p.name), ['getting-started']);
+  const prompt = await client.getPrompt({ name: 'getting-started' });
+  assert.match((prompt.messages[0].content as { text: string }).text, /list_worktrees/);
+  assert.match(client.getInstructions() ?? '', /nextSteps/);
 });
 
 test('run_set starts a job that runs the catalog args', async () => {
@@ -80,6 +93,7 @@ test('run_set starts a job that runs the catalog args', async () => {
   }
   assert.equal(job.status, 'succeeded');
   assert.deepEqual(job.logTail, ['ran synthetics', 'ran synthetics monitors --minimal']);
+  assert.match(job.nextSteps[0], /Synthetics overview/);
 });
 
 test('unknown set and unknown worktree are reported as tool errors', async () => {

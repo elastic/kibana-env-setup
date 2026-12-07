@@ -2,7 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { getSet } from '../core/catalog.ts';
 import type { HttpGet, HttpRequest } from '../core/http.ts';
-import { burnRateRuleBody, cleanupResources, createResources, provisionForJob } from '../core/resources.ts';
+import {
+  burnRateRuleBody,
+  cleanupResources,
+  createResources,
+  provisionForJob,
+  resetData,
+  resourcesStatus,
+} from '../core/resources.ts';
 import type { Job } from '../core/types.ts';
 import { CONFIG } from './helpers.ts';
 
@@ -11,6 +18,10 @@ function fakeKibana() {
   const slos: Array<{ id: string; name: string; tags: string[] }> = [];
   const rules: Array<{ id: string; name: string; tags: string[]; params: { sloId: string } }> = [];
   const calls: string[] = [];
+  const indices = [
+    'kbn-data-forge-fake_stack.admin_console-2026-12-01',
+    'kbn-data-forge-fake_stack.nginx_proxy-2026-12-01',
+  ];
   let n = 0;
   const ok = (body: unknown, status = 200) => ({ status, body: JSON.stringify(body) });
 
@@ -35,6 +46,17 @@ function fakeKibana() {
       rules.push(rule);
       return ok({ id: rule.id });
     }
+    if (method === 'GET' && /^\/api\/observability\/slos\/slo-\d+$/.test(pathname)) {
+      return ok({ id: pathname.split('/').pop(), summary: { status: 'VIOLATED', sliValue: 0.12, errorBudget: { remaining: -87 } } });
+    }
+    if (method === 'GET' && pathname.startsWith('/_cat/indices/')) {
+      return ok(indices.map((index) => ({ index })));
+    }
+    if (method === 'DELETE' && pathname.startsWith('/kbn-data-forge')) {
+      const name = decodeURIComponent(pathname.slice(1));
+      indices.splice(indices.indexOf(name), 1);
+      return ok({ acknowledged: true });
+    }
     if (method === 'DELETE') {
       const id = decodeURIComponent(pathname.split('/').pop()!);
       for (const list of [slos, rules] as Array<Array<{ id: string }>>) {
@@ -45,7 +67,7 @@ function fakeKibana() {
     }
     return ok({ message: 'not found' }, 404);
   };
-  return { slos, rules, calls, request };
+  return { slos, rules, calls, indices, request };
 }
 
 test('burn-rate rule body matches what Kibana\'s SLO page sends for a 7d SLO', () => {
@@ -125,6 +147,45 @@ test('provisioning gives up when no data arrives', async () => {
   });
   assert.equal(job.resources?.status, 'failed');
   assert.match(job.resources?.error ?? '', /No documents/);
+});
+
+test('each SLO only counts its own scenario, so healthy and burning do not mix', () => {
+  assert.equal(getSet('slo-healthy').resources!.slo.indicator.params.filter, 'labels.scenario : "good"');
+  assert.equal(getSet('slo-burning').resources!.slo.indicator.params.filter, 'labels.scenario : "bad"');
+});
+
+test('resources_status reads SLO summaries and active alerts', async () => {
+  const kibana = fakeKibana();
+  await createResources(getSet('slo-burning'), CONFIG, { request: kibana.request });
+  kibana.rules[0] = { ...kibana.rules[0], last_run: { outcome: 'succeeded', alerts_count: { active: 1 } } } as any;
+  const status = await resourcesStatus(CONFIG, { request: kibana.request });
+  assert.equal(status.slos[0].status, 'VIOLATED');
+  assert.equal(status.slos[0].sliValue, 0.12);
+  assert.equal(status.rules[0].activeAlerts, 1);
+  assert.equal(status.rules[0].sloId, kibana.slos[0].id);
+});
+
+test('reset deletes the set\'s indices by exact name and names the sets that share them', async () => {
+  const kibana = fakeKibana();
+  const result = await resetData(getSet('slo-healthy'), CONFIG, [], { request: kibana.request });
+  assert.deepEqual(result.deletedIndices, [
+    'kbn-data-forge-fake_stack.admin_console-2026-12-01',
+    'kbn-data-forge-fake_stack.nginx_proxy-2026-12-01',
+  ]);
+  assert.deepEqual(result.affectedSets, ['slo-healthy', 'slo-burning']);
+  assert.equal(kibana.indices.length, 0);
+});
+
+test('reset refuses while a job still writes to the indices', async () => {
+  const running = { id: 'job-3', setId: 'slo-burning', worktree: CONFIG.name, status: 'running' } as Job;
+  await assert.rejects(
+    resetData(getSet('slo-healthy'), CONFIG, [running], { request: fakeKibana().request }),
+    /Stop job-3 \(slo-burning\) first/
+  );
+});
+
+test('reset is refused for sets without a reset definition', async () => {
+  await assert.rejects(resetData(getSet('apm-simple'), CONFIG, [], { request: fakeKibana().request }), /not supported/);
 });
 
 test('cleanup deletes rules before SLOs and only hub-tagged objects', async () => {
