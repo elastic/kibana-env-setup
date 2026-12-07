@@ -1,0 +1,17 @@
+import { Runner } from '../core/runner.ts';
+import { startHub } from './app.ts';
+
+const port = Number(process.env.HUB_PORT ?? 7801);
+const runner = new Runner();
+const hub = await startHub({ runner }, port);
+
+console.log(`Kibana data hub: MCP endpoint ${hub.url}`);
+console.log('Listening on localhost only. Ctrl-C stops the hub and any running ingestion.');
+
+const shutdown = async () => {
+  runner.stopAll();
+  await hub.close();
+  process.exit(0);
+};
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

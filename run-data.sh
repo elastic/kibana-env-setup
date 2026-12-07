@@ -163,6 +163,7 @@ case "$1" in
       --lookback now-1d \
       --dataset fake_stack \
       --event-template "$template" \
+      --scenario "$template" \
       --payload-size "$payload" \
       --concurrency "$conc" \
       --kibana-url "http://localhost:${KIBANA_PORT}" \
