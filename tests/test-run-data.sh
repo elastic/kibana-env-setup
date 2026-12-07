@@ -184,6 +184,13 @@ it "calls /api/fleet/setup for local and remote"
 it "verifies synthetics agent health after enrollment"
   assert_file_contains "$_SELF_DIR/../run-data.sh" "Verifying synthetics agent health"
 
+describe "--space support (regression: Fleet Server must not get a /s/<space> URL, default agent must survive)"
+
+it "Fleet Server container gets the host-only Kibana URL"
+  assert_file_contains "$_SELF_DIR/../run-data.sh" 'd_kibana="${KIBANA_BASE/localhost/host.docker.internal}"'
+
+it "per-space agent keeps the -<port> suffix so reset/kill clean it up"
+  assert_file_contains "$_SELF_DIR/../run-data.sh" 'ag_name="elastic-agent-${SPACE}-${KIBANA_PORT}"'
 
 # ── Print results ─────────────────────────────────────────
 print_summary
