@@ -1,4 +1,23 @@
-import type { StarterSet } from './types.ts';
+import type { SloSpec, StarterSet } from './types.ts';
+
+/** Availability SLO on fake_stack: requests below HTTP 500 out of all requests with a status code. */
+const fakeStackAvailabilitySlo = (setId: string): SloSpec => ({
+  name: `fake_stack availability (${setId})`,
+  description: 'Created by the Kibana data hub: requests with HTTP status below 500 out of all requests.',
+  indicator: {
+    type: 'sli.kql.custom',
+    params: {
+      index: 'kbn-data-forge*',
+      timestampField: '@timestamp',
+      filter: '',
+      good: 'http.response.status_code < 500',
+      total: 'http.response.status_code : *',
+    },
+  },
+  budgetingMethod: 'occurrences',
+  timeWindow: { duration: '7d', type: 'rolling' },
+  objective: { target: 0.99 },
+});
 
 /** data_forge fake_stack: a made-up web application of five components (kbn-data-forge source). */
 const fakeStack = (mode: 'good' | 'bad'): string[] => [
@@ -35,7 +54,7 @@ export const CATALOG: StarterSet[] = [
     id: 'slo-healthy',
     title: 'SLO data, healthy services',
     summary:
-      'Continuous fake_stack logs and metrics with good events, enough to create SLOs that stay within budget.',
+      'Continuous fake_stack logs and metrics with good events, plus a ready-made availability SLO that stays within budget.',
     contents: fakeStack('good'),
     useCases: [
       'create an SLO',
@@ -58,15 +77,16 @@ export const CATALOG: StarterSet[] = [
     },
     breakFixScenarios: [],
     explore: [
-      { label: 'Create an SLO on this data', path: '/app/slos/create' },
       { label: 'SLO list', path: '/app/slos' },
+      { label: 'Create another SLO on this data', path: '/app/slos/create' },
     ],
+    resources: { slo: fakeStackAvailabilitySlo('slo-healthy'), burnRateRule: false },
   },
   {
     id: 'slo-burning',
     title: 'SLO data, failing services',
     summary:
-      'Continuous fake_stack data with bad events, so SLOs burn their error budget and burn-rate rules fire.',
+      'Continuous fake_stack data with bad events, plus a ready-made availability SLO and burn-rate rule, so the SLO burns its error budget and the rule fires.',
     contents: fakeStack('bad'),
     useCases: [
       'SLO burn rate alerts',
@@ -89,9 +109,10 @@ export const CATALOG: StarterSet[] = [
     },
     breakFixScenarios: [],
     explore: [
-      { label: 'Create an SLO with a burn-rate rule on this data', path: '/app/slos/create' },
       { label: 'SLO list', path: '/app/slos' },
+      { label: 'Alerts', path: '/app/observability/alerts' },
     ],
+    resources: { slo: fakeStackAvailabilitySlo('slo-burning'), burnRateRule: true },
   },
   {
     id: 'synthetics-minimal',

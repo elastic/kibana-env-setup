@@ -1,8 +1,9 @@
+import { provisionForJob } from '../core/resources.ts';
 import { Runner } from '../core/runner.ts';
 import { startHub } from './app.ts';
 
 const port = Number(process.env.HUB_PORT ?? 7801);
-const runner = new Runner();
+const runner = new Runner({ onDataFlowing: (job, set, config) => provisionForJob(job, set, config) });
 const hub = await startHub({ runner }, port);
 
 console.log(`Kibana data hub: MCP endpoint ${hub.url}`);

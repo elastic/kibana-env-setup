@@ -41,7 +41,18 @@ test('exposes the expected tools', async () => {
   const { tools } = await client.listTools();
   assert.deepEqual(
     tools.map((t) => t.name).sort(),
-    ['check_prerequisites', 'get_job', 'list_jobs', 'list_sets', 'list_worktrees', 'recommend', 'run_set', 'stop_job', 'verify_set']
+    [
+      'check_prerequisites',
+      'cleanup_resources',
+      'get_job',
+      'list_jobs',
+      'list_sets',
+      'list_worktrees',
+      'recommend',
+      'run_set',
+      'stop_job',
+      'verify_set',
+    ]
   );
 });
 

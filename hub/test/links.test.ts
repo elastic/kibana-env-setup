@@ -13,5 +13,6 @@ test('Discover link opens ES|QL on the set index pattern', () => {
 test('explore links put Discover first, then the set pages', () => {
   const links = exploreLinks(getSet('slo-burning'), { kibanaUrl: 'http://localhost:5607' });
   assert.match(links[0].url, /\/app\/discover#/);
-  assert.equal(links[1].url, 'http://localhost:5607/app/slos/create');
+  assert.equal(links[1].url, 'http://localhost:5607/app/slos');
+  assert.equal(links[2].url, 'http://localhost:5607/app/observability/alerts');
 });

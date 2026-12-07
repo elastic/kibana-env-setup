@@ -30,7 +30,37 @@ export interface StarterSet {
   breakFixScenarios: string[];
   /** Kibana pages worth opening once the data is in. Paths are relative to the Kibana URL. */
   explore: Array<{ label: string; path: string }>;
+  /** Kibana objects created once data flows, so the scenario is ready to use. Tagged data-hub. */
+  resources?: {
+    slo: SloSpec;
+    burnRateRule: boolean;
+  };
   notes?: string;
+}
+
+/** Body for POST /api/observability/slos (without tags; the hub adds its own). */
+export interface SloSpec {
+  name: string;
+  description: string;
+  indicator: { type: string; params: Record<string, unknown> };
+  budgetingMethod: 'occurrences' | 'timeslices';
+  timeWindow: { duration: string; type: 'rolling' | 'calendarAligned' };
+  objective: { target: number };
+}
+
+export interface ResourceItem {
+  kind: 'slo' | 'rule';
+  id: string;
+  name: string;
+  url: string;
+  /** true when an object created by an earlier run was found and reused. */
+  reused: boolean;
+}
+
+export interface JobResources {
+  status: 'waiting' | 'creating' | 'created' | 'failed' | 'skipped';
+  items: ResourceItem[];
+  error?: string;
 }
 
 export interface WorktreeConfig {
@@ -76,4 +106,6 @@ export interface Job {
   exitCode?: number | null;
   error?: string;
   log: string[];
+  /** Present for sets with resources: progress of creating the SLO and rule. */
+  resources?: JobResources;
 }

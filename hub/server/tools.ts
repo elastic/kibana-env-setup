@@ -8,6 +8,8 @@ import type { Runner } from '../core/runner.ts';
 import type { Job, WorktreeConfig } from '../core/types.ts';
 import { verifySet } from '../core/verify.ts';
 import { exploreLinks } from '../core/links.ts';
+import { cleanupResources } from '../core/resources.ts';
+import type { ResourceDeps } from '../core/resources.ts';
 import { findWorktreePaths, loadWorktree, resolveWorktree, toInfo } from '../core/worktree.ts';
 
 export interface HubDeps {
@@ -15,6 +17,7 @@ export interface HubDeps {
   resolveWorktree?: (nameOrPath: string) => WorktreeConfig;
   listWorktrees?: () => WorktreeConfig[];
   probes?: Probes;
+  resourceDeps?: ResourceDeps;
 }
 
 const json = (value: unknown) => ({
@@ -55,10 +58,14 @@ export function createHubServer(deps: HubDeps): McpServer {
   const linksFor = (job: Job) => {
     const hasData = job.phase === 'ingesting' || job.status === 'succeeded';
     if (!hasData) return undefined;
+    const created = (job.resources?.items ?? []).map((item) => ({
+      label: `Open the ${item.kind === 'slo' ? 'SLO' : 'burn-rate rule'} "${item.name}"`,
+      url: item.url,
+    }));
     try {
-      return exploreLinks(getSet(job.setId), resolve(job.worktree));
+      return [...created, ...exploreLinks(getSet(job.setId), resolve(job.worktree))];
     } catch {
-      return undefined;
+      return created.length ? created : undefined;
     }
   };
   const withLinks = (job: Job, tail?: number) => ({ ...jobView(job, tail), explore: linksFor(job) });
@@ -128,7 +135,7 @@ export function createHubServer(deps: HubDeps): McpServer {
     {
       title: 'Run a starter set',
       description:
-        'Starts ingesting a starter set into a worktree and returns a job at once. Prerequisites are checked first; nothing runs if one fails. Sets marked longRunning keep ingesting until stop_job is called. Poll get_job for progress.',
+        'Starts ingesting a starter set into a worktree and returns a job at once. Prerequisites are checked first; nothing runs if one fails. Sets marked longRunning keep ingesting until stop_job is called. Sets with "resources" also create their Kibana objects (e.g. an SLO and a burn-rate rule, tagged data-hub) once the first documents arrive; do not create those yourself. Poll get_job for progress.',
       inputSchema: { setId: z.string(), worktree: worktreeArg },
     },
     async ({ setId, worktree }) => {
@@ -149,7 +156,7 @@ export function createHubServer(deps: HubDeps): McpServer {
     {
       title: 'Get job status',
       description:
-        'Returns a job\'s status, current step and the last log lines. Job ids look like "job-1" (from run_set or list_jobs). Status "running" with phase "ingesting" means data is flowing. When "explore" links are present, offer them to the developer as the next step, Discover first.',
+        'Returns a job\'s status, current step and the last log lines. Job ids look like "job-1" (from run_set or list_jobs). Status "running" with phase "ingesting" means data is flowing. "resources" shows the Kibana objects the set creates (waiting for data, creating, created or failed with the reason). When "explore" links are present, offer them to the developer as the next step.',
       inputSchema: {
         jobId: z.string(),
         tail: z.number().int().min(1).max(200).optional().describe('Number of log lines (default 20)'),
@@ -185,6 +192,27 @@ export function createHubServer(deps: HubDeps): McpServer {
     async ({ jobId }) => {
       try {
         return json(jobView(runner.stop(jobId)));
+      } catch (error) {
+        return failure(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    'cleanup_resources',
+    {
+      title: 'Clean up hub-created Kibana objects',
+      description:
+        'Deletes the burn-rate rules and SLOs the hub created (tagged data-hub) in a worktree, for one set or for all sets. Ingested data stays in ES. Objects created by hand are never touched.',
+      inputSchema: {
+        worktree: worktreeArg,
+        setId: z.string().optional().describe('Only this set\'s objects. Omit to remove everything the hub created.'),
+      },
+    },
+    async ({ worktree, setId }) => {
+      try {
+        if (setId) getSet(setId);
+        return json(await cleanupResources(resolve(worktree), setId, deps.resourceDeps));
       } catch (error) {
         return failure(error);
       }

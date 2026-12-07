@@ -1,0 +1,240 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+import { httpRequest } from './http.ts';
+import type { HttpRequest } from './http.ts';
+import { verifySet } from './verify.ts';
+import type { HttpGet } from './http.ts';
+import type { Job, ResourceItem, SloSpec, StarterSet, WorktreeConfig } from './types.ts';
+
+/** Every Kibana object the hub creates carries this tag, so cleanup removes exactly those. */
+export const HUB_TAG = 'data-hub';
+export const setTag = (setId: string) => `${HUB_TAG}-${setId}`;
+
+const SLO_API = '/api/observability/slos';
+const SLO_HEADERS = { 'elastic-api-version': '2023-10-31' };
+
+type Window = { value: number; unit: 'm' | 'h' };
+
+/**
+ * Same defaults as Kibana's burn-rate rule editor (slo/public/components/burn_rate_rule_editor/constants.ts).
+ * Thresholds depend on the SLO time window.
+ */
+const BURN_RATE_DEFAULTS: Record<string, Array<[number, Window, Window, string]>> = {
+  '7d': [
+    [3.36, { value: 1, unit: 'h' }, { value: 5, unit: 'm' }, 'slo.burnRate.alert'],
+    [1.4, { value: 6, unit: 'h' }, { value: 30, unit: 'm' }, 'slo.burnRate.high'],
+    [0.7, { value: 24, unit: 'h' }, { value: 120, unit: 'm' }, 'slo.burnRate.medium'],
+    [0.234, { value: 72, unit: 'h' }, { value: 360, unit: 'm' }, 'slo.burnRate.low'],
+  ],
+  '30d': [
+    [14.4, { value: 1, unit: 'h' }, { value: 5, unit: 'm' }, 'slo.burnRate.alert'],
+    [6, { value: 6, unit: 'h' }, { value: 30, unit: 'm' }, 'slo.burnRate.high'],
+    [3, { value: 24, unit: 'h' }, { value: 120, unit: 'm' }, 'slo.burnRate.medium'],
+    [1, { value: 72, unit: 'h' }, { value: 360, unit: 'm' }, 'slo.burnRate.low'],
+  ],
+};
+
+const toMinutes = ({ value, unit }: Window) => (unit === 'h' ? value * 60 : value);
+const durationMinutes = (duration: string) => {
+  const match = duration.match(/^(\d+)([mhd])$/);
+  if (!match) throw new Error(`Unsupported SLO duration "${duration}"`);
+  const value = Number(match[1]);
+  return match[2] === 'd' ? value * 1440 : match[2] === 'h' ? value * 60 : value;
+};
+
+/** The request Kibana's SLO page sends when it creates the default burn-rate rule. */
+export function burnRateRuleBody(sloId: string, slo: SloSpec, tags: string[]) {
+  const defaults = BURN_RATE_DEFAULTS[slo.timeWindow.duration];
+  if (!defaults) throw new Error(`No burn-rate defaults for a ${slo.timeWindow.duration} SLO`);
+  const sloMinutes = durationMinutes(slo.timeWindow.duration);
+  return {
+    name: `${slo.name} Burn Rate rule`,
+    rule_type_id: 'slo.rules.burnRate',
+    consumer: 'slo',
+    schedule: { interval: '1m' },
+    enabled: true,
+    actions: [],
+    tags,
+    params: {
+      sloId,
+      windows: defaults.map(([burnRateThreshold, longWindow, shortWindow, actionGroup], i) => ({
+        id: `window-${i + 1}`,
+        burnRateThreshold,
+        maxBurnRateThreshold: Math.floor(sloMinutes / toMinutes(longWindow)),
+        longWindow,
+        shortWindow,
+        actionGroup,
+      })),
+    },
+  };
+}
+
+export interface ResourceDeps {
+  request?: HttpRequest;
+  get?: HttpGet;
+  /** How long to wait for the set's first documents before creating resources. */
+  waitForDataMs?: number;
+  pollMs?: number;
+}
+
+function parse(body: string): any {
+  try {
+    return JSON.parse(body);
+  } catch {
+    return {};
+  }
+}
+
+function apiError(what: string, status: number, body: string): Error {
+  const message = parse(body).message ?? body.slice(0, 300);
+  return new Error(`${what} failed (HTTP ${status}): ${message}`);
+}
+
+/** Finds an SLO the hub created earlier for this set, so a re-run reuses it instead of duplicating. */
+async function findSlo(config: WorktreeConfig, set: StarterSet, request: HttpRequest) {
+  const url = `${config.kibanaUrl}${SLO_API}/_definitions?tags=${encodeURIComponent(setTag(set.id))}&perPage=100`;
+  const { status, body } = await request('GET', url, { ...config, headers: SLO_HEADERS });
+  if (status !== 200) throw apiError('Searching SLOs', status, body);
+  const results: Array<{ id: string; name: string }> = parse(body).results ?? [];
+  return results.find((slo) => slo.name === set.resources?.slo.name);
+}
+
+async function findRule(config: WorktreeConfig, set: StarterSet, sloId: string, request: HttpRequest) {
+  const filter = encodeURIComponent(`alert.attributes.tags:"${setTag(set.id)}"`);
+  const url = `${config.kibanaUrl}/api/alerting/rules/_find?filter=${filter}&per_page=100`;
+  const { status, body } = await request('GET', url, config);
+  if (status !== 200) throw apiError('Searching rules', status, body);
+  const rules: Array<{ id: string; name: string; params?: { sloId?: string } }> = parse(body).data ?? [];
+  return rules.find((rule) => rule.params?.sloId === sloId);
+}
+
+/**
+ * Creates the set's Kibana objects (SLO, burn-rate rule). Idempotent: objects already
+ * created for this set are reused. Throws on any API error.
+ */
+export async function createResources(
+  set: StarterSet,
+  config: WorktreeConfig,
+  { request = httpRequest }: ResourceDeps = {}
+): Promise<ResourceItem[]> {
+  const spec = set.resources;
+  if (!spec) return [];
+  const tags = [HUB_TAG, setTag(set.id)];
+  const items: ResourceItem[] = [];
+
+  let slo = await findSlo(config, set, request);
+  let sloCreated = false;
+  if (!slo) {
+    const { status, body } = await request(
+      'POST',
+      `${config.kibanaUrl}${SLO_API}`,
+      { ...config, headers: SLO_HEADERS, timeoutMs: 30000 },
+      { ...spec.slo, tags }
+    );
+    if (status !== 200) throw apiError('Creating the SLO', status, body);
+    slo = { id: parse(body).id, name: spec.slo.name };
+    sloCreated = true;
+  }
+  items.push({
+    kind: 'slo',
+    id: slo.id,
+    name: slo.name,
+    url: `${config.kibanaUrl}/app/slos/${encodeURIComponent(slo.id)}`,
+    reused: !sloCreated,
+  });
+
+  if (spec.burnRateRule) {
+    let rule: { id: string; name: string } | undefined = sloCreated ? undefined : await findRule(config, set, slo.id, request);
+    const reused = Boolean(rule);
+    if (!rule) {
+      const ruleBody = burnRateRuleBody(slo.id, spec.slo, tags);
+      const { status, body } = await request('POST', `${config.kibanaUrl}/api/alerting/rule`, { ...config, timeoutMs: 30000 }, ruleBody);
+      if (status !== 200) throw apiError('Creating the burn-rate rule', status, body);
+      rule = { id: parse(body).id, name: ruleBody.name };
+    }
+    items.push({
+      kind: 'rule',
+      id: rule.id,
+      name: rule.name,
+      url: `${config.kibanaUrl}/app/rules/rule/${encodeURIComponent(rule.id)}`,
+      reused,
+    });
+  }
+  return items;
+}
+
+/**
+ * Called once a set's data starts flowing. Waits for the first documents (an SLO on an
+ * empty index pattern can fail to start), then creates the resources. Never throws:
+ * the outcome is recorded on job.resources.
+ */
+export async function provisionForJob(
+  job: Job,
+  set: StarterSet,
+  config: WorktreeConfig,
+  deps: ResourceDeps = {}
+): Promise<void> {
+  if (!set.resources) return;
+  const { waitForDataMs = 180_000, pollMs = 5000, get } = deps;
+  job.resources = { status: 'waiting', items: [] };
+  try {
+    const deadline = Date.now() + waitForDataMs;
+    for (;;) {
+      if (job.status === 'stopped' || job.status === 'failed') {
+        job.resources = { status: 'skipped', items: [], error: `Job ${job.status} before data arrived` };
+        return;
+      }
+      const check = await verifySet(set, config, get);
+      if (check.ok) break;
+      if (Date.now() > deadline) {
+        throw new Error(`No documents in ${set.verify.indexPattern} after ${Math.round(waitForDataMs / 1000)} s`);
+      }
+      await sleep(pollMs);
+    }
+    job.resources = { status: 'creating', items: [] };
+    job.resources = { status: 'created', items: await createResources(set, config, deps) };
+  } catch (error) {
+    job.resources = { status: 'failed', items: [], error: (error as Error).message };
+  }
+}
+
+export interface CleanupResult {
+  deletedRules: string[];
+  deletedSlos: string[];
+  errors: string[];
+}
+
+/** Deletes the rules, then the SLOs, tagged by the hub (for one set, or all sets). Data in ES is left alone. */
+export async function cleanupResources(
+  config: WorktreeConfig,
+  setId: string | undefined,
+  { request = httpRequest }: ResourceDeps = {}
+): Promise<CleanupResult> {
+  const tag = setId ? setTag(setId) : HUB_TAG;
+  const result: CleanupResult = { deletedRules: [], deletedSlos: [], errors: [] };
+
+  const filter = encodeURIComponent(`alert.attributes.tags:"${tag}"`);
+  const rules = await request('GET', `${config.kibanaUrl}/api/alerting/rules/_find?filter=${filter}&per_page=100`, config);
+  if (rules.status !== 200) throw apiError('Searching rules', rules.status, rules.body);
+  for (const rule of (parse(rules.body).data ?? []) as Array<{ id: string; name: string }>) {
+    const res = await request('DELETE', `${config.kibanaUrl}/api/alerting/rule/${encodeURIComponent(rule.id)}`, config);
+    if (res.status === 204 || res.status === 200) result.deletedRules.push(rule.name);
+    else result.errors.push(`Rule "${rule.name}": HTTP ${res.status}`);
+  }
+
+  const slos = await request(
+    'GET',
+    `${config.kibanaUrl}${SLO_API}/_definitions?tags=${encodeURIComponent(tag)}&perPage=100`,
+    { ...config, headers: SLO_HEADERS }
+  );
+  if (slos.status !== 200) throw apiError('Searching SLOs', slos.status, slos.body);
+  for (const slo of (parse(slos.body).results ?? []) as Array<{ id: string; name: string }>) {
+    const res = await request(
+      'DELETE',
+      `${config.kibanaUrl}${SLO_API}/${encodeURIComponent(slo.id)}`,
+      { ...config, headers: SLO_HEADERS, timeoutMs: 30000 }
+    );
+    if (res.status === 204 || res.status === 200) result.deletedSlos.push(slo.name);
+    else result.errors.push(`SLO "${slo.name}": HTTP ${res.status}`);
+  }
+  return result;
+}

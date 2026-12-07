@@ -34,6 +34,11 @@ export interface RunnerOptions {
   maxLogLines?: number;
   /** Applies to finite steps only. Long-running steps run until stopped. */
   stepTimeoutMs?: number;
+  /**
+   * Called once per job when its data starts flowing: when the long-running step starts,
+   * or when a set with only finite steps succeeds. Not awaited by the runner.
+   */
+  onDataFlowing?: (job: Job, set: StarterSet, config: WorktreeConfig) => Promise<void>;
 }
 
 export class Runner {
@@ -42,12 +47,21 @@ export class Runner {
   commandFor: CommandFor;
   maxLogLines: number;
   stepTimeoutMs: number;
+  onDataFlowing?: RunnerOptions['onDataFlowing'];
   counter = 0;
 
   constructor(options: RunnerOptions = {}) {
     this.commandFor = options.commandFor ?? runDataCommand;
     this.maxLogLines = options.maxLogLines ?? 300;
     this.stepTimeoutMs = options.stepTimeoutMs ?? 15 * 60 * 1000;
+    this.onDataFlowing = options.onDataFlowing;
+  }
+
+  notifyDataFlowing(job: Job, set: StarterSet, config: WorktreeConfig): void {
+    if (!this.onDataFlowing) return;
+    this.onDataFlowing(job, set, config).catch((error) => {
+      job.resources = { status: 'failed', items: [], error: (error as Error).message };
+    });
   }
 
   /** Returns at once. A set already running in the same worktree is returned, not started twice. */
@@ -115,6 +129,7 @@ export class Runner {
       job.currentStep = index + 1;
       job.stepDescription = step.description;
       job.phase = step.longRunning ? 'ingesting' : 'setup';
+      if (step.longRunning) this.notifyDataFlowing(job, set, config);
 
       const { code, error } = await this.runStep(job, step, config);
       if (job.status !== 'running') return;
@@ -126,6 +141,7 @@ export class Runner {
       }
     }
     this.finish(job, 'succeeded');
+    if (!set.steps.some((s) => s.longRunning)) this.notifyDataFlowing(job, set, config);
   }
 
   runStep(
