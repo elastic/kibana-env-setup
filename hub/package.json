@@ -3,16 +3,31 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Starter-set catalog, advisor and runner for Kibana dev data, exposed as a local MCP server.",
+  "description": "Starter-set catalog, advisor and runner for Kibana dev data, with a web UI and a local MCP server.",
   "engines": {
     "node": ">=22.18"
   },
   "scripts": {
+    "build:ui": "esbuild ui/main.tsx --bundle --outfile=ui/dist/app.js --format=esm --minify --jsx=automatic --log-level=warning",
+    "prestart": "npm run build:ui",
     "start": "node server/main.ts",
     "test": "node --test \"test/*.test.ts\""
   },
   "dependencies": {
+    "@elastic/datemath": "^5.0.3",
+    "@elastic/eui": "^124.0.0",
+    "@elastic/eui-theme-borealis": "8.4.0",
+    "@emotion/css": "^11.13.5",
+    "@emotion/react": "^11.14.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "moment": "^2.30.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "esbuild": "^0.25.0"
   }
 }

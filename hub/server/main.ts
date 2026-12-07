@@ -6,7 +6,9 @@ const port = Number(process.env.HUB_PORT ?? 7801);
 const runner = new Runner({ onDataFlowing: (job, set, config) => provisionForJob(job, set, config) });
 const hub = await startHub({ runner }, port);
 
-console.log(`Kibana data hub: MCP endpoint ${hub.url}`);
+console.log(`Kibana data hub`);
+console.log(`  Web UI:       ${hub.uiUrl}`);
+console.log(`  MCP endpoint: ${hub.url}`);
 console.log('Listening on localhost only. Ctrl-C stops the hub and any running ingestion.');
 
 const shutdown = async () => {

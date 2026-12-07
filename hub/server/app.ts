@@ -1,21 +1,26 @@
+import Fs from 'node:fs';
 import Http from 'node:http';
+import Path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
+import { createService } from './service.ts';
+import type { HubDeps, HubService } from './service.ts';
 import { createHubServer } from './tools.ts';
-import type { HubDeps } from './tools.ts';
 
 export interface StartedHub {
   url: string;
+  uiUrl: string;
   port: number;
   close(): Promise<void>;
 }
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const MAX_BODY = 1024 * 1024;
+const UI_DIR = Path.resolve(import.meta.dirname, '..', 'ui');
 
-function readJson(req: Http.IncomingMessage): Promise<unknown> {
+function readJson(req: Http.IncomingMessage): Promise<any> {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks: Buffer[] = [];
@@ -39,33 +44,113 @@ function readJson(req: Http.IncomingMessage): Promise<unknown> {
 }
 
 function send(res: Http.ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, { 'content-type': 'application/json' });
+  res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
   res.end(JSON.stringify(body));
 }
 
+function sendFile(res: Http.ServerResponse, file: string, type: string): void {
+  if (!Fs.existsSync(file)) {
+    return send(res, 503, { error: 'The web UI is not built yet. Run "npm run build:ui" in hub/, or start the hub with "npm start".' });
+  }
+  res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' });
+  Fs.createReadStream(file).pipe(res);
+}
+
+const requireString = (value: unknown, name: string): string => {
+  if (typeof value !== 'string' || !value.trim()) throw new Error(`"${name}" is required`);
+  return value;
+};
+
+/** JSON API for the web UI. Same service as the MCP tools, so results are identical. */
+async function handleApi(
+  service: HubService,
+  method: string,
+  url: URL,
+  req: Http.IncomingMessage,
+  res: Http.ServerResponse
+): Promise<void> {
+  const path = url.pathname.replace(/^\/api/, '');
+  const body = method === 'POST' ? ((await readJson(req)) ?? {}) : {};
+  const jobMatch = path.match(/^\/jobs\/([\w-]+)(\/stop)?$/);
+
+  if (method === 'GET' && path === '/sets') return send(res, 200, service.listSets());
+  if (method === 'GET' && path === '/worktrees') return send(res, 200, await service.listWorktrees());
+  if (method === 'GET' && path === '/jobs') return send(res, 200, service.listJobs(20));
+  if (method === 'GET' && jobMatch && !jobMatch[2]) return send(res, 200, service.getJob(jobMatch[1], 50));
+  if (method === 'GET' && path === '/resources') {
+    return send(res, 200, await service.resourcesStatus(requireString(url.searchParams.get('worktree'), 'worktree')));
+  }
+  if (method === 'POST' && path === '/recommend') return send(res, 200, service.recommend(requireString(body.useCase, 'useCase')));
+  if (method === 'POST' && path === '/prerequisites') {
+    return send(res, 200, await service.checkPrerequisites(requireString(body.setId, 'setId'), requireString(body.worktree, 'worktree')));
+  }
+  if (method === 'POST' && path === '/jobs') {
+    return send(res, 200, await service.runSet(requireString(body.setId, 'setId'), requireString(body.worktree, 'worktree')));
+  }
+  if (method === 'POST' && jobMatch?.[2]) return send(res, 200, service.stopJob(jobMatch[1]));
+  if (method === 'POST' && path === '/resources/cleanup') {
+    const setId = typeof body.setId === 'string' && body.setId ? body.setId : undefined;
+    return send(res, 200, await service.cleanupResources(requireString(body.worktree, 'worktree'), setId));
+  }
+  if (method === 'POST' && path === '/data/reset') {
+    return send(res, 200, await service.resetData(requireString(body.setId, 'setId'), requireString(body.worktree, 'worktree')));
+  }
+  if (method === 'POST' && path === '/verify') {
+    return send(res, 200, await service.verifySet(requireString(body.setId, 'setId'), requireString(body.worktree, 'worktree')));
+  }
+  return send(res, 404, { error: 'Not found' });
+}
+
 /**
- * Serves MCP at /mcp. Binds to 127.0.0.1 only and rejects any request whose
- * Host is not localhost: run_set executes local commands, so the hub must not
- * be reachable from the network or from a DNS-rebinding web page.
+ * Serves MCP at /mcp, the web UI at / and its JSON API at /api. Binds to 127.0.0.1 only.
+ * The hub can start commands and delete data, so it also rejects:
+ * - any Host other than localhost (DNS rebinding),
+ * - any Origin other than the hub's own page (another website calling it),
+ * - API writes without the x-hub-request header (a plain cross-site form can't set it).
  */
 export function startHub(deps: HubDeps, port = 7801): Promise<StartedHub> {
+  const service = createService(deps);
   const transports = new Map<string, StreamableHTTPServerTransport>();
   let allowedHosts = new Set<string>();
+  let allowedOrigins = new Set<string>();
 
   const server = Http.createServer(async (req, res) => {
     try {
       if (!LOOPBACK.has(req.socket.remoteAddress ?? '') || !allowedHosts.has(req.headers.host ?? '')) {
         return send(res, 403, { error: 'The data hub only accepts requests from localhost' });
       }
+      const origin = req.headers.origin;
+      if (origin && !allowedOrigins.has(origin)) {
+        return send(res, 403, { error: 'Requests from other websites are not allowed' });
+      }
       const url = new URL(req.url ?? '/', 'http://localhost');
+      const method = req.method ?? 'GET';
 
       if (url.pathname === '/health') return send(res, 200, { ok: true });
+      if (method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
+        return sendFile(res, Path.join(UI_DIR, 'index.html'), 'text/html; charset=utf-8');
+      }
+      if (method === 'GET' && url.pathname === '/app.js') {
+        return sendFile(res, Path.join(UI_DIR, 'dist', 'app.js'), 'text/javascript; charset=utf-8');
+      }
+
+      if (url.pathname.startsWith('/api/')) {
+        if (method !== 'GET' && req.headers['x-hub-request'] !== '1') {
+          return send(res, 403, { error: 'Missing x-hub-request header' });
+        }
+        try {
+          return await handleApi(service, method, url, req, res);
+        } catch (error) {
+          return send(res, 400, { error: (error as Error).message });
+        }
+      }
+
       if (url.pathname !== '/mcp') return send(res, 404, { error: 'Not found' });
 
       const sessionId = req.headers['mcp-session-id'];
       const existing = typeof sessionId === 'string' ? transports.get(sessionId) : undefined;
 
-      if (req.method === 'POST') {
+      if (method === 'POST') {
         const body = await readJson(req);
         if (existing) return existing.handleRequest(req, res, body);
         if (sessionId || !isInitializeRequest(body)) {
@@ -84,11 +169,11 @@ export function startHub(deps: HubDeps, port = 7801): Promise<StartedHub> {
         transport.onclose = () => {
           if (transport.sessionId) transports.delete(transport.sessionId);
         };
-        await createHubServer(deps).connect(transport);
+        await createHubServer(service).connect(transport);
         return transport.handleRequest(req, res, body);
       }
 
-      if (req.method === 'GET' || req.method === 'DELETE') {
+      if (method === 'GET' || method === 'DELETE') {
         if (!existing) return send(res, 400, { error: 'Unknown or missing mcp-session-id' });
         return existing.handleRequest(req, res);
       }
@@ -104,8 +189,10 @@ export function startHub(deps: HubDeps, port = 7801): Promise<StartedHub> {
     server.listen(port, '127.0.0.1', () => {
       const actual = (server.address() as AddressInfo).port;
       allowedHosts = new Set([`localhost:${actual}`, `127.0.0.1:${actual}`]);
+      allowedOrigins = new Set([`http://localhost:${actual}`, `http://127.0.0.1:${actual}`]);
       resolve({
         url: `http://localhost:${actual}/mcp`,
+        uiUrl: `http://localhost:${actual}/`,
         port: actual,
         close: async () => {
           for (const transport of transports.values()) await transport.close();

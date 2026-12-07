@@ -1,0 +1,88 @@
+import type { Job, PrerequisiteReport, ResourceItem, StarterSet, WorktreeInfo } from '../core/types.ts';
+
+export type { StarterSet };
+
+export interface Link {
+  label: string;
+  url: string;
+}
+
+export interface Worktree extends WorktreeInfo {
+  kibanaUp: boolean;
+}
+
+export type JobView = Omit<Job, 'log'> & {
+  logTail: string[];
+  explore?: Link[];
+  nextSteps: string[];
+};
+
+export interface Recommendation {
+  id: string;
+  title: string;
+  score: number;
+}
+
+export interface SloStatus {
+  name: string;
+  id: string;
+  url: string;
+  status: string;
+  sliValue: number | null;
+  errorBudgetRemaining: number | null;
+}
+
+export interface RuleStatus {
+  name: string;
+  id: string;
+  url: string;
+  enabled: boolean;
+  activeAlerts: number | null;
+  lastOutcome: string | null;
+}
+
+export interface RunResult {
+  started: boolean;
+  job?: JobView;
+  prerequisites?: PrerequisiteReport;
+  nextSteps: string[];
+}
+
+export type { ResourceItem };
+
+async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    method,
+    headers: method === 'POST' ? { 'content-type': 'application/json', 'x-hub-request': '1' } : {},
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+  return data as T;
+}
+
+export const api = {
+  sets: () => call<{ sets: StarterSet[]; nextSteps: string[] }>('GET', '/sets'),
+  worktrees: () => call<{ worktrees: Worktree[]; nextSteps: string[] }>('GET', '/worktrees'),
+  recommend: (useCase: string) =>
+    call<{ recommendations: Recommendation[]; nextSteps: string[] }>('POST', '/recommend', { useCase }),
+  jobs: () => call<JobView[]>('GET', '/jobs'),
+  run: (setId: string, worktree: string) => call<RunResult>('POST', '/jobs', { setId, worktree }),
+  stop: (jobId: string) => call<JobView>('POST', `/jobs/${encodeURIComponent(jobId)}/stop`),
+  resources: (worktree: string) =>
+    call<{ slos: SloStatus[]; rules: RuleStatus[]; nextSteps: string[] }>(
+      'GET',
+      `/resources?worktree=${encodeURIComponent(worktree)}`
+    ),
+  cleanup: (worktree: string) =>
+    call<{ deletedRules: string[]; deletedSlos: string[]; errors: string[]; nextSteps: string[] }>(
+      'POST',
+      '/resources/cleanup',
+      { worktree }
+    ),
+  reset: (setId: string, worktree: string) =>
+    call<{ deletedIndices: string[]; affectedSets: string[]; nextSteps: string[] }>('POST', '/data/reset', {
+      setId,
+      worktree,
+    }),
+};

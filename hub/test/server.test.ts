@@ -103,6 +103,71 @@ test('unknown set and unknown worktree are reported as tool errors', async () =>
   assert.match(bad.text, /Unknown worktree/);
 });
 
+async function rest(method: string, path: string, headers: Record<string, string> = {}, body?: unknown) {
+  return new Promise<{ status: number; data: any }>((resolve, reject) => {
+    const req = Http.request(
+      { host: '127.0.0.1', port: hub.port, path, method, headers: { host: `localhost:${hub.port}`, ...headers } },
+      (res) => {
+        let text = '';
+        res.on('data', (c) => (text += c));
+        res.on('end', () => {
+          let data: any = text;
+          try {
+            data = JSON.parse(text);
+          } catch {}
+          resolve({ status: res.statusCode ?? 0, data });
+        });
+      }
+    );
+    req.on('error', reject);
+    if (body !== undefined) req.write(JSON.stringify(body));
+    req.end();
+  });
+}
+
+test('web API returns the same results as the tools', async () => {
+  const sets = await rest('GET', '/api/sets');
+  assert.equal(sets.status, 200);
+  assert.equal(sets.data.sets.length, 4);
+  const rec = await rest('POST', '/api/recommend', { 'x-hub-request': '1' }, { useCase: 'SLO burn rate alerts' });
+  assert.equal(rec.data.recommendations[0].id, 'slo-burning');
+  const wts = await rest('GET', '/api/worktrees');
+  assert.equal(wts.data.worktrees[0].kibanaUp, true);
+});
+
+test('web API runs a set and lists the job with next steps', async () => {
+  const run = await rest('POST', '/api/jobs', { 'x-hub-request': '1' }, { setId: 'apm-simple', worktree: CONFIG.name });
+  assert.equal(run.status, 200);
+  assert.equal(run.data.started, true);
+  const jobs = await rest('GET', '/api/jobs');
+  const job = jobs.data.find((j: any) => j.id === run.data.job.id);
+  assert.ok(job.nextSteps.length > 0);
+});
+
+test('web API rejects writes without the x-hub-request header', async () => {
+  const res = await rest('POST', '/api/jobs', {}, { setId: 'apm-simple', worktree: CONFIG.name });
+  assert.equal(res.status, 403);
+});
+
+test('requests from another website are rejected, even reads', async () => {
+  const res = await rest('GET', '/api/sets', { origin: 'https://evil.example' });
+  assert.equal(res.status, 403);
+  const own = await rest('GET', '/api/sets', { origin: `http://localhost:${hub.port}` });
+  assert.equal(own.status, 200);
+});
+
+test('web API reports bad input as 400 with a message', async () => {
+  const res = await rest('POST', '/api/jobs', { 'x-hub-request': '1' }, { setId: 'apm-simple' });
+  assert.equal(res.status, 400);
+  assert.match(res.data.error, /"worktree" is required/);
+});
+
+test('serves the page at /', async () => {
+  const res = await rest('GET', '/');
+  assert.equal(res.status, 200);
+  assert.match(String(res.data), /Kibana data hub/);
+});
+
 test('requests with a non-localhost Host header are rejected', async () => {
   const status = await new Promise<number>((resolve, reject) => {
     Http.get({ host: '127.0.0.1', port: hub.port, path: '/health', headers: { host: 'evil.example:80' } }, (res) => {
