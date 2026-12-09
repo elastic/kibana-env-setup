@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { GETTING_STARTED } from '../core/guide.ts';
 import { HUB_NAME } from '../core/names.ts';
+import { SCENARIOS } from '../core/scenarios.ts';
 import type { HubService } from './service.ts';
 
 export type { HubDeps } from './service.ts';
@@ -248,7 +249,11 @@ export function createHubServer(service: HubService, options: HubServerOptions =
     async ({ worktree }) => safely(() => service.syntheticsStatus(wt(worktree)))
   );
 
-  const scenarioIdArg = z.string().describe('Scenario id from list_scenarios, for example "agent-offline".');
+  const scenarioIdArg = z
+    .string()
+    .describe(
+      `Exact scenario id, one of: ${SCENARIOS.map((sc) => `"${sc.id}" (${sc.title})`).join(', ')}. Never make one up from a title.`
+    );
 
   server.registerTool(
     'list_scenarios',

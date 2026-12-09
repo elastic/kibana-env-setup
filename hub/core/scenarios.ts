@@ -61,7 +61,7 @@ export const SCENARIOS: Scenario[] = [
 export function getScenario(id: string): Scenario {
   const scenario = SCENARIOS.find((s) => s.id === id);
   if (!scenario) {
-    throw new Error(`Unknown scenario "${id}". Available: ${SCENARIOS.map((s) => s.id).join(', ')}.`);
+    throw new Error(`Unknown scenario "${id}". Use one of these ids: ${SCENARIOS.map((s) => `${s.id} (${s.title})`).join(', ')}.`);
   }
   return scenario;
 }

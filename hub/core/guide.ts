@@ -149,12 +149,30 @@ export function afterReset(affectedSets: string[], deleted: number): string[] {
 export const shortLocationLabel = (label: string) =>
   label.replace(/\b([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i, '$1');
 
+/**
+ * Fleet Server is down: Fleet has Fleet Server records and none is online. Then Fleet hears from no
+ * agent and shows them all Offline, so "no online agent" says nothing about the agent itself.
+ */
+export function fleetServerDown(status: Pick<SyntheticsStatus, 'agents'>): boolean {
+  const fleetServers = status.agents.filter((a) => a.location === 'Fleet Server');
+  return fleetServers.length > 0 && !fleetServers.some((a) => a.status === 'online');
+}
+
 export function afterSyntheticsStatus(status: SyntheticsStatus): string[] {
   const steps: string[] = [];
   if (status.monitors.length === 0 && status.agents.length === 0) {
     return ['No Synthetics monitors or agents here yet. Run synthetics-minimal to get four monitors and a private location.'];
   }
   if (status.monitors.length === 0) steps.push('There are agents but no monitors. Run synthetics-minimal to create the monitors.');
+
+  // Fleet Server first: while it is down, every agent looks Offline, so the location and agent
+  // lines below would point at the wrong thing.
+  if (fleetServerDown(status)) {
+    steps.push(
+      'Fleet Server is offline, so Fleet cannot hear from any agent and shows them all Offline. The Synthetics agent itself may still be running its monitors. If you broke it on purpose, fix the "Fleet Server down" scenario (id fleet-degraded): press Fix on the hub page, or ask in chat; otherwise start the fleet-server container again or re-run synthetics-minimal.'
+    );
+    return steps;
+  }
 
   // A location is only as healthy as the agents of its policy. Re-running synthetics-minimal
   // creates a new location and moves the only agent there, so the old one keeps its monitors
@@ -169,7 +187,7 @@ export function afterSyntheticsStatus(status: SyntheticsStatus): string[] {
       steps.push(
         target
           ? `"${name}" has ${location.monitors} monitor${plural} but no online agent (0 of ${location.agentsTotal}). synthetics-minimal probably ran again and moved the agent to "${target}". Move the monitors there in Synthetics, then delete the old location.`
-          : `"${name}" has ${location.monitors} monitor${plural} but no online agent (0 of ${location.agentsTotal}). If you broke it on purpose, fix the scenario you broke (Fix button on the hub page, or ask in chat); otherwise check the agent in Fleet.`
+          : `"${name}" has ${location.monitors} monitor${plural} but no online agent (0 of ${location.agentsTotal}). If you broke it on purpose, fix the "Agent offline" scenario (id agent-offline): press Fix on the hub page, or ask in chat; otherwise check the agent in Fleet.`
       );
     } else {
       steps.push(
@@ -190,7 +208,7 @@ export function afterSyntheticsStatus(status: SyntheticsStatus): string[] {
   for (const agent of status.agents.filter(
     (a) => a.status !== 'online' && !(a.location && deadLabels.has(a.location)) && !hasOnlineNeighbour(a)
   )) {
-    steps.push(`Agent ${agent.name} is ${agent.status}. If you did not break it on purpose, look at it in Fleet; if you did, fix the scenario you broke (Fix button on the hub page, or ask in chat).`);
+    steps.push(`Agent ${agent.name} is ${agent.status}. If you did not break it on purpose, look at it in Fleet; if you did, fix that scenario: press Fix on the hub page, or ask in chat.`);
   }
   if (steps.length === 0) steps.push('Everything looks healthy. Try a failure scenario to see how it shows up here.');
   return steps;

@@ -10,7 +10,7 @@ import {
   EuiText,
   EuiTitle,
 } from '@elastic/eui';
-import { shortLocationLabel as shortLabel } from '../../core/guide.ts';
+import { fleetServerDown, shortLocationLabel as shortLabel } from '../../core/guide.ts';
 import type { MonitorStatus } from '../../core/synthetics.ts';
 import type { LocationInfo, SyntheticsView } from '../api.ts';
 import { NextSteps } from './NextSteps.tsx';
@@ -35,6 +35,9 @@ function headline(status: SyntheticsView): { color: string; text: string } {
   if (total === 0 && status.privateLocations.length === 0) {
     return { color: 'subdued', text: 'No Synthetics yet. Run synthetics-minimal to get four monitors and a private location.' };
   }
+  if (fleetServerDown(status)) {
+    return { color: 'danger', text: 'Fleet Server is offline: Fleet cannot see any agent, so the agent status below is unknown.' };
+  }
   const notRunning = status.privateLocations.filter(isDead).reduce((n, l) => n + l.monitors, 0);
   if (notRunning > 0) {
     return { color: 'danger', text: `${notRunning} of ${total} monitors are on a location with no online agent.` };
@@ -58,8 +61,10 @@ function headline(status: SyntheticsView): { color: string; text: string } {
   return { color: 'success', text: `${total} monitors (${summary(status.counts)}), agents online.` };
 }
 
-function agentCell(l: LocationInfo) {
+function agentCell(l: LocationInfo, fleetDown: boolean) {
   if (l.agentsOnline === null) return '–';
+  // Fleet only hears from agents through Fleet Server: while it is down, "offline" means unknown.
+  if (fleetDown && l.agentsOnline === 0 && (l.agentsTotal ?? 0) > 0) return <EuiHealth color="subdued">unknown (Fleet Server offline)</EuiHealth>;
   if (l.agentsTotal === 0) return <EuiHealth color="subdued">no agent</EuiHealth>;
   // Offline records next to an online agent are leftovers of replaced containers: not worth showing.
   if (l.agentsOnline > 0) return <EuiHealth color="success">online</EuiHealth>;
@@ -82,6 +87,7 @@ export function SyntheticsPanel({
 }) {
   const head = status ? headline(status) : undefined;
   const healthy = head?.color === 'success';
+  const fleetDown = status ? fleetServerDown(status) : false;
   return (
     <EuiPanel hasBorder paddingSize="l">
       <EuiFlexGroup alignItems="center" responsive={false} gutterSize="s">
@@ -114,7 +120,7 @@ export function SyntheticsPanel({
           <EuiBasicTable<LocationInfo>
             tableCaption="Private locations, their monitors and agents"
             items={status.privateLocations}
-            rowProps={(l) => (isDead(l) ? { style: { background: 'rgba(189, 39, 30, 0.06)' } } : {})}
+            rowProps={(l) => (isDead(l) && !fleetDown ? { style: { background: 'rgba(189, 39, 30, 0.06)' } } : {})}
             columns={[
               {
                 field: 'label',
@@ -130,7 +136,7 @@ export function SyntheticsPanel({
                 name: 'Monitors',
                 render: (n: number, l: LocationInfo) => (n === 0 ? '–' : `${n} (${summary(l.counts)})`),
               },
-              { field: 'agentsOnline', name: 'Agent', render: (_: unknown, l: LocationInfo) => agentCell(l) },
+              { field: 'agentsOnline', name: 'Agent', render: (_: unknown, l: LocationInfo) => agentCell(l, fleetDown) },
             ]}
           />
         </>

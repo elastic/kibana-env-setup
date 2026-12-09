@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HttpRequest } from '../core/http.ts';
-import { afterSyntheticsStatus, shortLocationLabel } from '../core/guide.ts';
+import { afterSyntheticsStatus, fleetServerDown, shortLocationLabel } from '../core/guide.ts';
 import { syntheticsStatus } from '../core/synthetics.ts';
 import { Runner } from '../core/runner.ts';
 import { createService } from '../server/service.ts';
@@ -223,14 +223,14 @@ test('next steps: nothing yet, healthy, and an offline agent', async () => {
   });
   const steps = afterSyntheticsStatus(offline).join(' ');
   assert.match(steps, /"Local agent" has 4 monitors but no online agent/);
-  assert.match(steps, /If you broke it on purpose, fix the scenario you broke/);
+  assert.match(steps, /fix the "Agent offline" scenario \(id agent-offline\)/);
   assert.doesNotMatch(steps, /Everything looks healthy/);
 
-  // An offline agent that belongs to no private location still gets its own line.
+  // An offline Fleet Server is named as such, not as an anonymous agent.
   const fleetDown = await syntheticsStatus(CONFIG, {
     request: fakeKibana({ agents: { items: [agent('synth-agent', 'online'), agent('fleet-server', 'offline', 'fleet-server-policy')] } }).request,
   });
-  assert.match(afterSyntheticsStatus(fleetDown).join(' '), /Agent fleet-server is offline/);
+  assert.match(afterSyntheticsStatus(fleetDown).join(' '), /Fleet Server is offline/);
 });
 
 test('the service adds the worktree and next steps', async () => {
@@ -269,4 +269,20 @@ test('pending monitors whose last run is too old count as stale, like on the Syn
   const older = await syntheticsStatus(CONFIG, { request: fakeKibana({ overview, stale: 404 }).request });
   assert.equal(older.counts.pending, 2);
   assert.deepEqual(older.notes, []);
+});
+
+test('Fleet Server down: next steps lead with Fleet Server instead of blaming the location or the agent', async () => {
+  const status = await syntheticsStatus(CONFIG, {
+    request: fakeKibana({
+      agents: { items: [agent('synth-agent', 'offline'), agent('fleet-server', 'offline', 'fleet-server-policy')] },
+    }).request,
+  });
+  assert.equal(fleetServerDown(status), true);
+  const steps = afterSyntheticsStatus(status);
+  assert.equal(steps.length, 1);
+  assert.match(steps[0], /Fleet Server is offline/);
+  assert.match(steps[0], /id fleet-degraded/);
+
+  const healthy = await syntheticsStatus(CONFIG, { request: fakeKibana().request });
+  assert.equal(fleetServerDown(healthy), false);
 });
