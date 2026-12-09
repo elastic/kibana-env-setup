@@ -197,7 +197,21 @@ export async function provisionForJob(
   }
 }
 
+/**
+ * The starter set an object belongs to, from its data-hub-<set> tag. Status results carry it so an
+ * agent passes "slo-burning" to cleanup_resources, not the SLO's own id.
+ */
+function setIdFromTags(tags: unknown): string | null {
+  const prefix = `${HUB_TAG}-`;
+  const tag = Array.isArray(tags)
+    ? tags.find((t): t is string => typeof t === 'string' && t.startsWith(prefix))
+    : undefined;
+  return tag ? tag.slice(prefix.length) : null;
+}
+
 export interface SloStatus {
+  /** Starter set id, for example "slo-burning". */
+  setId: string | null;
   name: string;
   id: string;
   url: string;
@@ -209,6 +223,8 @@ export interface SloStatus {
 }
 
 export interface RuleStatus {
+  /** Starter set id, for example "slo-burning". */
+  setId: string | null;
   name: string;
   id: string;
   url: string;
@@ -231,13 +247,15 @@ export async function resourcesStatus(
   if (defs.status !== 200) throw apiError('Searching SLOs', defs.status, defs.body);
 
   const slos: SloStatus[] = [];
-  for (const def of (parse(defs.body).results ?? []) as Array<{ id: string; name: string }>) {
+  for (const def of (parse(defs.body).results ?? []) as Array<{ id: string; name: string; tags?: string[] }>) {
     const res = await request('GET', `${config.kibanaUrl}${SLO_API}/${encodeURIComponent(def.id)}`, {
       ...config,
       headers: SLO_HEADERS,
     });
-    const summary = res.status === 200 ? parse(res.body).summary : undefined;
+    const slo = res.status === 200 ? parse(res.body) : undefined;
+    const summary = slo?.summary;
     slos.push({
+      setId: setIdFromTags(def.tags ?? slo?.tags),
       name: def.name,
       id: def.id,
       url: `${config.kibanaUrl}/app/slos/${encodeURIComponent(def.id)}`,
@@ -252,6 +270,7 @@ export async function resourcesStatus(
   const found = await request('GET', `${config.kibanaUrl}/api/alerting/rules/_find?filter=${filter}&per_page=100`, config);
   if (found.status !== 200) throw apiError('Searching rules', found.status, found.body);
   const rules: RuleStatus[] = ((parse(found.body).data ?? []) as any[]).map((rule) => ({
+    setId: setIdFromTags(rule.tags),
     name: rule.name,
     id: rule.id,
     url: `${config.kibanaUrl}/app/rules/rule/${encodeURIComponent(rule.id)}`,
@@ -265,7 +284,12 @@ export async function resourcesStatus(
 }
 
 export interface ResetResult {
+  /** False for a preview: nothing was deleted. */
+  deleted: boolean;
+  /** The set's indices: the ones deleted, or for a preview, the ones a confirmed reset deletes. */
+  indices: string[];
   deletedIndices: string[];
+  /** This set plus the sets that write to the same indices; all of them lose their data. */
   affectedSets: string[];
 }
 
@@ -273,12 +297,15 @@ export interface ResetResult {
  * Deletes a set's ingested data so it can start fresh. Plain indices only, deleted by
  * exact name (works with action.destructive_requires_name). Refuses while a job is still
  * writing to them, because the generator would recreate the indices straight away.
+ *
+ * Without `confirm` it only previews: agents called it straight away and told the developer
+ * after the fact that another set's data went too. The preview has to come first.
  */
 export async function resetData(
   set: StarterSet,
   config: WorktreeConfig,
   jobs: Job[],
-  { request = httpRequest }: ResourceDeps = {}
+  { request = httpRequest, confirm = false }: ResourceDeps & { confirm?: boolean } = {}
 ): Promise<ResetResult> {
   if (!set.dataReset) throw new Error(`Resetting data is not supported for ${set.id} yet.`);
   const affectedSets = [set.id, ...set.dataReset.sharedWith];
@@ -298,6 +325,7 @@ export async function resetData(
   );
   if (list.status !== 200) throw apiError('Listing indices', list.status, list.body);
   const indices = ((parse(list.body) ?? []) as Array<{ index: string }>).map((i) => i.index).sort();
+  if (!confirm) return { deleted: false, indices, deletedIndices: [], affectedSets };
 
   const deletedIndices: string[] = [];
   for (const index of indices) {
@@ -305,7 +333,7 @@ export async function resetData(
     if (res.status !== 200) throw apiError(`Deleting ${index}`, res.status, res.body);
     deletedIndices.push(index);
   }
-  return { deletedIndices, affectedSets };
+  return { deleted: true, indices, deletedIndices, affectedSets };
 }
 
 export interface CleanupResult {

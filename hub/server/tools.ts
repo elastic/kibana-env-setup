@@ -32,10 +32,46 @@ const safely = async (fn: () => unknown) => {
 
 const worktreeArg = z
   .string()
-  .describe('Worktree name (e.g. "onweek-data-hub") or absolute path, as returned by list_worktrees');
+  .optional()
+  .describe(
+    'Usually leave this out. The hub then uses the worktree of the Kibana you are connected from (Agent Builder), or else the only worktree whose Kibana is running; if that is unclear, the call fails and says so. Otherwise give a name (for example "onweek-data-hub") or absolute path from list_worktrees. Never guess a name from a URL or a page title. Every result says which worktree it used.'
+  );
+
+const SET_ID_HINT =
+  'Starter set id from list_sets or recommend, for example "slo-burning". Not an SLO, rule or job id; resources_status gives each object\'s setId.';
+const setIdArg = z.string().describe(SET_ID_HINT);
+
+export interface HubServerOptions {
+  /**
+   * The worktree this session belongs to, from the URL the client connected to (/mcp/<worktree>).
+   * Kibana's .mcp connector stores that URL, so each Kibana tells the hub which worktree it is.
+   * When set it is authoritative: an agent that guesses another, valid name must not silently
+   * act on a different Kibana.
+   */
+  sessionWorktree?: string;
+}
 
 /** One McpServer per session: the SDK binds a server to a single transport. */
-export function createHubServer(service: HubService): McpServer {
+export function createHubServer(service: HubService, options: HubServerOptions = {}): McpServer {
+  const { sessionWorktree } = options;
+  const wt = (worktree?: string) => {
+    const given = worktree?.trim();
+    if (!sessionWorktree) return given || undefined;
+    if (given) {
+      let name: string | undefined;
+      try {
+        name = service.worktreeName(given);
+      } catch {
+        name = undefined;
+      }
+      if (name !== sessionWorktree) {
+        throw new Error(
+          `This connection belongs to worktree "${sessionWorktree}", so it cannot act on "${given}". Leave worktree out. To work on another worktree, use that worktree's own Kibana or the hub web page.`
+        );
+      }
+    }
+    return sessionWorktree;
+  };
   const server = new McpServer(
     { name: 'kibana-data-hub', version: '0.1.0' },
     { instructions: SERVER_INSTRUCTIONS }
@@ -91,9 +127,9 @@ export function createHubServer(service: HubService): McpServer {
       title: 'Check prerequisites',
       description:
         'Checks whether a worktree is ready for a starter set (Kibana reachable, Docker running, stateful ES). run_set does this itself; use this to explain what is missing.',
-      inputSchema: { setId: z.string(), worktree: worktreeArg },
+      inputSchema: { setId: setIdArg, worktree: worktreeArg },
     },
-    async ({ setId, worktree }) => safely(() => service.checkPrerequisites(setId, worktree))
+    async ({ setId, worktree }) => safely(() => service.checkPrerequisites(setId, wt(worktree)))
   );
 
   server.registerTool(
@@ -102,9 +138,9 @@ export function createHubServer(service: HubService): McpServer {
       title: 'Run a starter set',
       description:
         'Starts ingesting a starter set into a worktree and returns a job at once. Prerequisites are checked first; nothing runs if one fails. Sets marked longRunning keep ingesting until stop_job is called. Sets with "resources" also create their Kibana objects (for example an SLO and a burn-rate rule, tagged data-hub) once the first documents arrive; do not create those yourself. Re-running is safe: existing objects are reused. Poll get_job for progress.',
-      inputSchema: { setId: z.string(), worktree: worktreeArg },
+      inputSchema: { setId: setIdArg, worktree: worktreeArg },
     },
-    async ({ setId, worktree }) => safely(() => service.runSet(setId, worktree))
+    async ({ setId, worktree }) => safely(() => service.runSet(setId, wt(worktree)))
   );
 
   server.registerTool(
@@ -150,10 +186,13 @@ export function createHubServer(service: HubService): McpServer {
         'Deletes the burn-rate rules and SLOs the hub created (tagged data-hub) in a worktree, for one set or for all sets. Ingested data stays in ES. Objects created by hand are never touched.',
       inputSchema: {
         worktree: worktreeArg,
-        setId: z.string().optional().describe('Only this set\'s objects. Omit to remove everything the hub created.'),
+        setId: z
+          .string()
+          .optional()
+          .describe(`${SET_ID_HINT} Only this set's objects. Omit to remove everything the hub created.`),
       },
     },
-    async ({ worktree, setId }) => safely(() => service.cleanupResources(worktree, setId))
+    async ({ worktree, setId }) => safely(() => service.cleanupResources(wt(worktree), setId))
   );
 
   server.registerTool(
@@ -161,10 +200,10 @@ export function createHubServer(service: HubService): McpServer {
     {
       title: 'Status of hub-created SLOs and rules',
       description:
-        'Reads from Kibana the current status of every SLO the hub created in a worktree (Healthy, Degrading, Violated or No data, with SLI value and remaining error budget) and of every burn-rate rule (active alerts on its last run). Use this whenever the developer asks how an SLO or alert is doing.',
+        'Reads from Kibana the current status of every SLO the hub created in a worktree (Healthy, Degrading, Violated or No data, with SLI value and remaining error budget) and of every burn-rate rule (active alerts on its last run). Use this whenever the developer asks how an SLO or alert is doing. sliValue and errorBudgetRemaining are ratios: 0.95 means 95%, -19 means -1900%. Each entry has the setId to pass to cleanup_resources.',
       inputSchema: { worktree: worktreeArg },
     },
-    async ({ worktree }) => safely(() => service.resourcesStatus(worktree))
+    async ({ worktree }) => safely(() => service.resourcesStatus(wt(worktree)))
   );
 
   server.registerTool(
@@ -172,10 +211,17 @@ export function createHubServer(service: HubService): McpServer {
     {
       title: 'Reset a set\'s data',
       description:
-        'Deletes the data a starter set ingested in a worktree, so the next run starts fresh. Some sets share indices (slo-healthy and slo-burning): both lose their data, and the result says so. Refuses while a job is still writing. Confirm with the developer before calling it. Run cleanup_resources first so old SLO results go too.',
-      inputSchema: { setId: z.string(), worktree: worktreeArg },
+        'Deletes the data a starter set ingested in a worktree, so the next run starts fresh. Works in two calls. First call it without confirm: nothing is deleted, and the result lists the indices and every set that loses data (some sets share indices, like slo-healthy and slo-burning). Tell the developer that in plain words and ask. Only after they agree, call it again with confirm: true. Refuses while a job is still writing. Run cleanup_resources first so old SLO results go too.',
+      inputSchema: {
+        setId: setIdArg,
+        worktree: worktreeArg,
+        confirm: z
+          .boolean()
+          .optional()
+          .describe('Leave out on the first call to get a preview. Pass true only after the developer agreed to the preview.'),
+      },
     },
-    async ({ setId, worktree }) => safely(() => service.resetData(setId, worktree))
+    async ({ setId, worktree, confirm }) => safely(() => service.resetData(setId, wt(worktree), confirm === true))
   );
 
   server.registerTool(
@@ -184,9 +230,9 @@ export function createHubServer(service: HubService): McpServer {
       title: 'Verify a starter set',
       description:
         'Counts the set\'s documents in Elasticsearch to confirm the data arrived. When it succeeds, show the developer the "explore" links (Discover first) before suggesting anything else, such as stopping the job.',
-      inputSchema: { setId: z.string(), worktree: worktreeArg },
+      inputSchema: { setId: setIdArg, worktree: worktreeArg },
     },
-    async ({ setId, worktree }) => safely(() => service.verifySet(setId, worktree))
+    async ({ setId, worktree }) => safely(() => service.verifySet(setId, wt(worktree)))
   );
 
   return server;

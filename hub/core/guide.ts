@@ -123,6 +123,19 @@ export function afterResourcesStatus(slos: Array<{ name: string; status: string 
   return steps;
 }
 
+/** For a reset preview: say what would go, including other sets' data, and ask before deleting. */
+export function afterResetPreview(setId: string, affectedSets: string[], indices: string[]): string[] {
+  if (indices.length === 0) return [`There is no ${setId} data to delete, so there is nothing to reset.`];
+  const others = affectedSets.filter((id) => id !== setId);
+  const shared = others.length
+    ? ` ${others.join(' and ')} ${others.length === 1 ? 'uses' : 'use'} the same indices, so ${others.length === 1 ? 'it loses its' : 'they lose their'} data too.`
+    : '';
+  return [
+    `Nothing is deleted yet. Resetting ${setId} deletes ${indices.length} ${indices.length === 1 ? 'index' : 'indices'}.${shared}`,
+    'Tell the developer this in plain words and ask whether to go ahead. Only if they agree, call reset_data again with confirm: true.',
+  ];
+}
+
 export function afterReset(affectedSets: string[], deleted: number): string[] {
   if (deleted === 0) return ['There was no data to delete. Run the set to ingest fresh data.'];
   return [

@@ -163,11 +163,25 @@ test('resources_status reads SLO summaries and active alerts', async () => {
   assert.equal(status.slos[0].sliValue, 0.12);
   assert.equal(status.rules[0].activeAlerts, 1);
   assert.equal(status.rules[0].sloId, kibana.slos[0].id);
+  assert.equal(status.slos[0].setId, 'slo-burning', 'agents need the set id, not only the SLO id');
+  assert.equal(status.rules[0].setId, 'slo-burning');
+});
+
+test('reset without confirm only previews: nothing is deleted', async () => {
+  const kibana = fakeKibana();
+  const result = await resetData(getSet('slo-burning'), CONFIG, [], { request: kibana.request });
+  assert.equal(result.deleted, false);
+  assert.equal(result.indices.length, 2);
+  assert.deepEqual(result.deletedIndices, []);
+  assert.deepEqual(result.affectedSets, ['slo-burning', 'slo-healthy']);
+  assert.equal(kibana.indices.length, 2, 'indices are still there');
+  assert.ok(!kibana.calls.some((c) => c.startsWith('DELETE')), 'no DELETE was sent');
 });
 
 test('reset deletes the set\'s indices by exact name and names the sets that share them', async () => {
   const kibana = fakeKibana();
-  const result = await resetData(getSet('slo-healthy'), CONFIG, [], { request: kibana.request });
+  const result = await resetData(getSet('slo-healthy'), CONFIG, [], { request: kibana.request, confirm: true });
+  assert.equal(result.deleted, true);
   assert.deepEqual(result.deletedIndices, [
     'kbn-data-forge-fake_stack.admin_console-2026-12-01',
     'kbn-data-forge-fake_stack.nginx_proxy-2026-12-01',

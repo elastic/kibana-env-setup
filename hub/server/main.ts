@@ -9,6 +9,7 @@ const hub = await startHub({ runner }, port);
 console.log(`Kibana data hub`);
 console.log(`  Web UI:       ${hub.uiUrl}`);
 console.log(`  MCP endpoint: ${hub.url}`);
+console.log(`  For one worktree (Kibana's MCP connector): ${hub.url}/<worktree>`);
 console.log('Listening on localhost only. Ctrl-C stops the hub and any running ingestion.');
 
 const FORCE_EXIT_MS = 5000;

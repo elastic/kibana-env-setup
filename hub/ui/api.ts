@@ -80,9 +80,11 @@ export const api = {
       '/resources/cleanup',
       { worktree }
     ),
+  // The page asks in its own dialog (which names the sets sharing the data), so it confirms here.
   reset: (setId: string, worktree: string) =>
     call<{ deletedIndices: string[]; affectedSets: string[]; nextSteps: string[] }>('POST', '/data/reset', {
       setId,
       worktree,
+      confirm: true,
     }),
 };

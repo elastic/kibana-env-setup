@@ -5,6 +5,7 @@ import {
   afterListWorktrees,
   afterRecommend,
   afterReset,
+  afterResetPreview,
   afterResourcesStatus,
   afterRunSet,
   afterVerify,
@@ -53,6 +54,25 @@ export function createService(deps: HubDeps) {
   const probes = deps.probes ?? defaultProbes;
   const { runner } = deps;
 
+  /**
+   * Tools may leave the worktree out. Then the one whose Kibana is running is used; with none or
+   * several running, the developer has to say which. Agents otherwise guess a name from the page
+   * they are on (Agent Builder tried "agent_builder").
+   */
+  const pickWorktree = async (worktree?: string): Promise<string> => {
+    if (worktree?.trim()) return worktree;
+    const up = (
+      await Promise.all(listAll().map(async (config) => ((await probes.kibana(config)).ok ? config.name : undefined)))
+    ).filter((name): name is string => name !== undefined);
+    if (up.length === 1) return up[0];
+    if (up.length === 0) {
+      throw new Error(
+        'No worktree has Kibana running. Start Kibana in the worktree you want, or give its name (list_worktrees shows the options).'
+      );
+    }
+    throw new Error(`More than one worktree has Kibana running (${up.join(', ')}). Ask the developer which one to use.`);
+  };
+
   /** Links only once data is flowing or the set finished; a failed job has nothing to look at. */
   const linksFor = (job: Job) => {
     const hasData = job.phase === 'ingesting' || job.status === 'succeeded';
@@ -98,21 +118,35 @@ export function createService(deps: HubDeps) {
       return { worktrees, nextSteps: afterListWorktrees(up, worktrees.length) };
     },
 
-    async checkPrerequisites(setId: string, worktree: string) {
-      const set = getSet(setId);
-      const report = await checkPrerequisites(set, resolve(worktree), probes);
-      return { ...report, nextSteps: afterRunSet(set, undefined, report) };
+    /** The canonical name of a worktree given by name or path. Throws for unknown ones. */
+    worktreeName(nameOrPath: string): string {
+      return resolve(nameOrPath).name;
     },
 
-    async runSet(setId: string, worktree: string) {
+    // Every worktree-scoped result says which worktree it acted on: the worktree can be picked
+    // for the caller, and the developer and the agent must be able to see which one it was.
+
+    async checkPrerequisites(setId: string, worktree?: string) {
       const set = getSet(setId);
-      const config = resolve(worktree);
+      const config = resolve(await pickWorktree(worktree));
+      const report = await checkPrerequisites(set, config, probes);
+      return { ...report, worktree: config.name, nextSteps: afterRunSet(set, undefined, report) };
+    },
+
+    async runSet(setId: string, worktree?: string) {
+      const set = getSet(setId);
+      const config = resolve(await pickWorktree(worktree));
       const report = await checkPrerequisites(set, config, probes);
       if (!report.ready) {
-        return { started: false, prerequisites: report, nextSteps: afterRunSet(set, undefined, report) };
+        return {
+          started: false,
+          worktree: config.name,
+          prerequisites: report,
+          nextSteps: afterRunSet(set, undefined, report),
+        };
       }
       const job = runner.start(set, config);
-      return { started: true, job: jobView(job), nextSteps: afterRunSet(set, job, report) };
+      return { started: true, worktree: config.name, job: jobView(job), nextSteps: afterRunSet(set, job, report) };
     },
 
     getJob(jobId: string, tail?: number) {
@@ -127,28 +161,44 @@ export function createService(deps: HubDeps) {
       return fullJob(runner.stop(jobId));
     },
 
-    async cleanupResources(worktree: string, setId?: string) {
+    async cleanupResources(worktree?: string, setId?: string) {
       if (setId) getSet(setId);
-      const result = await cleanupResources(resolve(worktree), setId, deps.resourceDeps);
-      return { ...result, nextSteps: afterCleanup(result.deletedRules.length + result.deletedSlos.length) };
+      const config = resolve(await pickWorktree(worktree));
+      const result = await cleanupResources(config, setId, deps.resourceDeps);
+      return {
+        ...result,
+        worktree: config.name,
+        nextSteps: afterCleanup(result.deletedRules.length + result.deletedSlos.length),
+      };
     },
 
-    async resourcesStatus(worktree: string) {
-      const status = await resourcesStatus(resolve(worktree), deps.resourceDeps);
-      return { ...status, nextSteps: afterResourcesStatus(status.slos, status.rules.length) };
+    async resourcesStatus(worktree?: string) {
+      const config = resolve(await pickWorktree(worktree));
+      const status = await resourcesStatus(config, deps.resourceDeps);
+      return { ...status, worktree: config.name, nextSteps: afterResourcesStatus(status.slos, status.rules.length) };
     },
 
-    async resetData(setId: string, worktree: string) {
-      const result = await resetData(getSet(setId), resolve(worktree), runner.list(), deps.resourceDeps);
-      return { ...result, nextSteps: afterReset(result.affectedSets, result.deletedIndices.length) };
-    },
-
-    async verifySet(setId: string, worktree: string) {
+    /** Without confirm: a preview that deletes nothing. The web UI confirms in its own dialog. */
+    async resetData(setId: string, worktree?: string, confirm = false) {
       const set = getSet(setId);
-      const config = resolve(worktree);
+      const config = resolve(await pickWorktree(worktree));
+      const result = await resetData(set, config, runner.list(), { ...deps.resourceDeps, confirm });
+      return {
+        ...result,
+        worktree: config.name,
+        nextSteps: result.deleted
+          ? afterReset(result.affectedSets, result.deletedIndices.length)
+          : afterResetPreview(set.id, result.affectedSets, result.indices),
+      };
+    },
+
+    async verifySet(setId: string, worktree?: string) {
+      const set = getSet(setId);
+      const config = resolve(await pickWorktree(worktree));
       const result = await verifySet(set, config);
       return {
         ...result,
+        worktree: config.name,
         ...(result.ok ? { explore: exploreLinks(set, config) } : {}),
         nextSteps: afterVerify(result.ok),
       };

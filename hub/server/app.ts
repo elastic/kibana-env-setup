@@ -93,7 +93,11 @@ async function handleApi(
     return send(res, 200, await service.cleanupResources(requireString(body.worktree, 'worktree'), setId));
   }
   if (method === 'POST' && path === '/data/reset') {
-    return send(res, 200, await service.resetData(requireString(body.setId, 'setId'), requireString(body.worktree, 'worktree')));
+    return send(
+      res,
+      200,
+      await service.resetData(requireString(body.setId, 'setId'), requireString(body.worktree, 'worktree'), body.confirm === true)
+    );
   }
   if (method === 'POST' && path === '/verify') {
     return send(res, 200, await service.verifySet(requireString(body.setId, 'setId'), requireString(body.worktree, 'worktree')));
@@ -145,10 +149,22 @@ export function startHub(deps: HubDeps, port = 7801): Promise<StartedHub> {
         }
       }
 
-      if (url.pathname !== '/mcp') return send(res, 404, { error: 'Not found' });
+      // /mcp, or /mcp/<worktree> to tie the session to one worktree (used by Kibana's connector).
+      const mcpPath = /^\/mcp(?:\/([^/]+))?\/?$/.exec(url.pathname);
+      if (!mcpPath) return send(res, 404, { error: 'Not found' });
 
       const sessionId = req.headers['mcp-session-id'];
       const existing = typeof sessionId === 'string' ? transports.get(sessionId) : undefined;
+
+      // A session id the hub does not know (typically after a hub restart) gets 404: the MCP spec
+      // tells clients to start a new session on 404. A 400 left Kibana's connector stuck on the old one.
+      if (sessionId && !existing) {
+        return send(res, 404, {
+          jsonrpc: '2.0',
+          error: { code: -32001, message: 'Session not found (the hub restarted?). Start a new session.' },
+          id: null,
+        });
+      }
 
       if (method === 'POST') {
         const body = await readJson(req);
@@ -160,6 +176,20 @@ export function startHub(deps: HubDeps, port = 7801): Promise<StartedHub> {
             id: null,
           });
         }
+        // Reject an unknown worktree at connect time, so a misconfigured connector fails its
+        // first call instead of every tool call later.
+        let sessionWorktree: string | undefined;
+        if (mcpPath[1]) {
+          try {
+            sessionWorktree = service.worktreeName(decodeURIComponent(mcpPath[1]));
+          } catch (error) {
+            return send(res, 404, {
+              jsonrpc: '2.0',
+              error: { code: -32000, message: (error as Error).message },
+              id: null,
+            });
+          }
+        }
         const transport = new StreamableHTTPServerTransport({
           sessionIdGenerator: () => randomUUID(),
           onsessioninitialized: (id) => {
@@ -169,7 +199,7 @@ export function startHub(deps: HubDeps, port = 7801): Promise<StartedHub> {
         transport.onclose = () => {
           if (transport.sessionId) transports.delete(transport.sessionId);
         };
-        await createHubServer(service).connect(transport);
+        await createHubServer(service, { sessionWorktree }).connect(transport);
         return transport.handleRequest(req, res, body);
       }
 
