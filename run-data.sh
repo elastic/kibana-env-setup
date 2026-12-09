@@ -1314,8 +1314,35 @@ except Exception:
           reuse=true
         fi
         _rd_running() { [[ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" == "true" ]]; }
+        # Every replaced container leaves an Offline agent record in Fleet (kept for 14 days). Once
+        # this location has an online agent, unenroll the Offline ones in its policy and in the
+        # Fleet Server policy. Offline only, so nothing that runs is touched; revoke + force because
+        # an offline agent never acknowledges, and the Fleet Server policy is a hosted one.
+        _synth_unenroll_leftovers() {
+          local ids
+          ids=$(curl -s --max-time 10 "$KIBANA_URL/api/fleet/agents?perPage=500&showInactive=false" \
+            -H "kbn-xsrf: true" -u "$AUTH" 2>/dev/null | POL="$1" python3 -c "
+import sys, json, os
+try:
+    items = json.load(sys.stdin).get('items', [])
+    pols = {os.environ.get('POL', ''), 'fleet-server-policy'}
+    print(json.dumps([a['id'] for a in items if a.get('status') == 'offline' and a.get('policy_id') in pols]))
+except Exception:
+    print('[]')
+" 2>/dev/null)
+          [[ -z "$ids" || "$ids" == "[]" ]] && return 0
+          local n=$(echo "$ids" | python3 -c 'import sys,json; print(len(json.load(sys.stdin)))')
+          if curl -s -X POST "$KIBANA_URL/api/fleet/agents/bulk_unenroll" -H "kbn-xsrf: true" \
+              -H "content-type: application/json" -u "$AUTH" --max-time 30 \
+              -d "{\"agents\":${ids},\"revoke\":true,\"force\":true}" | grep -q '"actionId"'; then
+            echo "✓ Unenrolled ${n} leftover Offline agent record(s) from replaced containers."
+          else
+            echo "⚠  Could not unenroll ${n} leftover Offline agent record(s). They are harmless; remove them in Fleet → Agents if you like."
+          fi
+        }
         if [[ "$reuse" == true && "$pick_online" -gt 0 ]] && _rd_running "$ag_name" && { [[ "$fs_reuse" == true ]] || _rd_running "$fs_name"; }; then
           echo "✓ Already set up: ${pl_label} has ${pick_monitors} monitor(s) and an online agent (${ag_name}). Nothing changed."
+          _synth_unenroll_leftovers "$pol_id"
           echo "  To start over: run-data synthetics reset, then run-data synthetics."
           return 0
         fi
@@ -1325,6 +1352,12 @@ except Exception:
           tok=$(echo "$tok_resp" | python3 -c "$jq_py" "d['list'][0]['api_key']")
           if [[ -n "$tok" ]]; then
             echo "↻ Reusing private location ${pl_label} (${pick_monitors} monitor(s)): enrolling a fresh agent into its policy ${pol_id}"
+            # Only the agent needs replacing: a running, healthy Fleet Server stays (recreating it
+            # left another Offline record and a few minutes of "Unhealthy" while it started).
+            if [[ "$fs_reuse" != true ]] && _rd_running "$fs_name" \
+                && curl -sk --max-time 5 "https://localhost:${FLEET_PORT}/api/status" | grep -qE 'HEALTHY|online'; then
+              fs_reuse=true
+            fi
           else
             echo "⚠  No enrollment token for the policy of ${pl_label}; creating a new private location instead."
             reuse=false
@@ -1438,7 +1471,8 @@ except Exception:
           done
           case "$agent_status" in
             online)
-              echo "✓ Synthetics agent is healthy — monitors will run." ;;
+              echo "✓ Synthetics agent is healthy — monitors will run."
+              [[ "$USE_LEGACY_PL" != true ]] && _synth_unenroll_leftovers "$pol_id" ;;
             none)
               echo "⚠  No synthetics agent enrolled. Check Fleet → Agents." ;;
             *)
