@@ -66,7 +66,7 @@ export function createHubServer(service: HubService): McpServer {
     {
       title: 'Recommend a starter set',
       description:
-        'Ranks starter sets for a described use case, e.g. "testing SLO burn rate alerts". Returns matches with scores. An empty list means no set fits: say so instead of guessing.',
+        'Ranks starter sets for a described use case, for example "testing SLO burn rate alerts". Returns matches with scores. An empty list means no set fits: say so instead of guessing.',
       inputSchema: {
         useCase: z.string().min(3).describe('What the developer is building or testing, in their own words'),
       },
@@ -101,7 +101,7 @@ export function createHubServer(service: HubService): McpServer {
     {
       title: 'Run a starter set',
       description:
-        'Starts ingesting a starter set into a worktree and returns a job at once. Prerequisites are checked first; nothing runs if one fails. Sets marked longRunning keep ingesting until stop_job is called. Sets with "resources" also create their Kibana objects (e.g. an SLO and a burn-rate rule, tagged data-hub) once the first documents arrive; do not create those yourself. Re-running is safe: existing objects are reused. Poll get_job for progress.',
+        'Starts ingesting a starter set into a worktree and returns a job at once. Prerequisites are checked first; nothing runs if one fails. Sets marked longRunning keep ingesting until stop_job is called. Sets with "resources" also create their Kibana objects (for example an SLO and a burn-rate rule, tagged data-hub) once the first documents arrive; do not create those yourself. Re-running is safe: existing objects are reused. Poll get_job for progress.',
       inputSchema: { setId: z.string(), worktree: worktreeArg },
     },
     async ({ setId, worktree }) => safely(() => service.runSet(setId, worktree))
@@ -136,7 +136,7 @@ export function createHubServer(service: HubService): McpServer {
     {
       title: 'Stop a job',
       description:
-        'Stops a running job, e.g. a long-running ingestion. Data already ingested stays in ES. Job ids look like "job-1".',
+        'Stops a running job, for example a long-running ingestion. Data already ingested stays in ES. Job ids look like "job-1".',
       inputSchema: { jobId: z.string() },
     },
     async ({ jobId }) => safely(() => service.stopJob(jobId))
