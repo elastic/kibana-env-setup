@@ -144,6 +144,16 @@ export function afterReset(affectedSets: string[], deleted: number): string[] {
   ];
 }
 
+export function afterSetupAgentBuilder(agentName: string, worktree: string, missingOnHub: string[]): string[] {
+  return [
+    `Open the link to start a chat with "${agentName}" in the ${worktree} Kibana and ask it for test data, for example "I need SLO burn rate test data".`,
+    ...(missingOnHub.length
+      ? [`These tools were not found on the hub, so the agent does not have them: ${missingOnHub.join(', ')}. Restart the hub on the latest code and run the setup again.`]
+      : []),
+    'Run the setup again any time something looks broken (a deleted tool, a restarted hub on another port): it repairs instead of duplicating.',
+  ];
+}
+
 /** Text of the getting-started prompt, shown as a slash command in Claude Code. */
 export const GETTING_STARTED = `I am a Kibana developer and I want test data for what I'm working on, but I don't know where to start. Guide me with the kibana-data-hub tools, one step at a time:
 

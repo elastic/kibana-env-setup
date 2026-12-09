@@ -17,7 +17,8 @@ import {
 } from '@elastic/eui';
 import type { EuiGlobalToastListToast as Toast } from '@elastic/eui';
 import { api } from './api.ts';
-import type { JobView, Recommendation, RuleStatus, SloStatus, StarterSet, Worktree } from './api.ts';
+import type { AgentBuilderResult, JobView, Recommendation, RuleStatus, SloStatus, StarterSet, Worktree } from './api.ts';
+import { AgentBuilderPanel } from './components/AgentBuilderPanel.tsx';
 import { JobPanel } from './components/JobPanel.tsx';
 import { NextSteps } from './components/NextSteps.tsx';
 import { ResourcesPanel } from './components/ResourcesPanel.tsx';
@@ -40,6 +41,7 @@ export function App() {
     rules: [],
     nextSteps: [],
   });
+  const [agentSetup, setAgentSetup] = useState<AgentBuilderResult>();
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [toasts, setToasts] = useState<Toast[]>([]);
 
@@ -270,6 +272,17 @@ export function App() {
 
         {current?.kibanaUp && (
           <>
+            <EuiSpacer size="xl" />
+            <AgentBuilderPanel
+              worktree={current.name}
+              result={agentSetup?.worktree === current.name ? agentSetup : undefined}
+              busy={Boolean(busy.agentBuilder)}
+              onSetup={() =>
+                withBusy('agentBuilder', async () => {
+                  setAgentSetup(await api.setupAgentBuilder(current.name));
+                })
+              }
+            />
             <EuiSpacer size="xl" />
             <ResourcesPanel
               worktree={current.name}

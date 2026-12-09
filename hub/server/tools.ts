@@ -1,12 +1,13 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { GETTING_STARTED } from '../core/guide.ts';
+import { HUB_NAME } from '../core/names.ts';
 import type { HubService } from './service.ts';
 
 export type { HubDeps } from './service.ts';
 
 /** Sent to the client at connect time; Claude Code adds it to the model's instructions. */
-export const SERVER_INSTRUCTIONS = `kibana-data-hub gives Kibana developers ready-made test data ("starter sets") in their local Kibana worktrees.
+export const SERVER_INSTRUCTIONS = `${HUB_NAME} gives Kibana developers ready-made test data ("starter sets") in their local Kibana worktrees.
 Every tool result has a "nextSteps" list. After each call, pass those suggestions on to the developer briefly, in plain words, so they always know what they can do next. Many users are new to Kibana Observability and do not know what to ask.
 Re-running a set is safe: the SLOs and rules it created earlier are reused, never duplicated. Do not create SLOs or rules for a set yourself; the hub does it.
 To check how the hub's SLOs and rules are doing, call resources_status; never guess their state.
@@ -73,7 +74,7 @@ export function createHubServer(service: HubService, options: HubServerOptions =
     return sessionWorktree;
   };
   const server = new McpServer(
-    { name: 'kibana-data-hub', version: '0.1.0' },
+    { name: HUB_NAME, version: '0.1.0' },
     { instructions: SERVER_INSTRUCTIONS }
   );
 
@@ -222,6 +223,17 @@ export function createHubServer(service: HubService, options: HubServerOptions =
       },
     },
     async ({ setId, worktree, confirm }) => safely(() => service.resetData(setId, wt(worktree), confirm === true))
+  );
+
+  server.registerTool(
+    'setup_agent_builder',
+    {
+      title: 'Set up Agent Builder',
+      description:
+        'Sets up Kibana\'s Agent Builder for a worktree in one go: a connector to this hub, the hub\'s tools, and an agent that has them. Safe to repeat: it repairs what is missing and never duplicates. Use it when the developer wants to chat with the hub inside Kibana.',
+      inputSchema: { worktree: worktreeArg },
+    },
+    async ({ worktree }) => safely(() => service.setupAgentBuilder(wt(worktree)))
   );
 
   server.registerTool(

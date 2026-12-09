@@ -99,6 +99,9 @@ async function handleApi(
       await service.resetData(requireString(body.setId, 'setId'), requireString(body.worktree, 'worktree'), body.confirm === true)
     );
   }
+  if (method === 'POST' && path === '/agent-builder/setup') {
+    return send(res, 200, await service.setupAgentBuilder(requireString(body.worktree, 'worktree')));
+  }
   if (method === 'POST' && path === '/verify') {
     return send(res, 200, await service.verifySet(requireString(body.setId, 'setId'), requireString(body.worktree, 'worktree')));
   }
@@ -113,7 +116,8 @@ async function handleApi(
  * - API writes without the x-hub-request header (a plain cross-site form can't set it).
  */
 export function startHub(deps: HubDeps, port = 7801): Promise<StartedHub> {
-  const service = createService(deps);
+  let listeningPort = port;
+  const service = createService({ hubPort: () => listeningPort, ...deps });
   const transports = new Map<string, StreamableHTTPServerTransport>();
   let allowedHosts = new Set<string>();
   let allowedOrigins = new Set<string>();
@@ -218,6 +222,7 @@ export function startHub(deps: HubDeps, port = 7801): Promise<StartedHub> {
     server.once('error', reject);
     server.listen(port, '127.0.0.1', () => {
       const actual = (server.address() as AddressInfo).port;
+      listeningPort = actual;
       allowedHosts = new Set([`localhost:${actual}`, `127.0.0.1:${actual}`]);
       allowedOrigins = new Set([`http://localhost:${actual}`, `http://127.0.0.1:${actual}`]);
       resolve({

@@ -1,6 +1,8 @@
+import type { AgentBuilderSetup } from '../core/agent-builder.ts';
 import type { Job, PrerequisiteReport, ResourceItem, StarterSet, WorktreeInfo } from '../core/types.ts';
 
 export type { StarterSet };
+export type AgentBuilderResult = AgentBuilderSetup & { nextSteps: string[] };
 
 export interface Link {
   label: string;
@@ -80,6 +82,8 @@ export const api = {
       '/resources/cleanup',
       { worktree }
     ),
+  setupAgentBuilder: (worktree: string) =>
+    call<AgentBuilderResult>('POST', '/agent-builder/setup', { worktree }),
   // The page asks in its own dialog (which names the sets sharing the data), so it confirms here.
   reset: (setId: string, worktree: string) =>
     call<{ deletedIndices: string[]; affectedSets: string[]; nextSteps: string[] }>('POST', '/data/reset', {

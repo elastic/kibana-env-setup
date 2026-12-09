@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import Http from 'node:http';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { AGENT_TOOLS } from '../core/agent-builder.ts';
 import { Runner } from '../core/runner.ts';
 import { startHub } from '../server/app.ts';
 import { CONFIG, okProbes } from './helpers.ts';
@@ -52,10 +53,16 @@ test('exposes the expected tools', async () => {
       'reset_data',
       'resources_status',
       'run_set',
+      'setup_agent_builder',
       'stop_job',
       'verify_set',
     ]
   );
+});
+
+test('every tool the Agent Builder agent gets exists on the hub', async () => {
+  const names = (await client.listTools()).tools.map((t) => t.name);
+  assert.deepEqual(AGENT_TOOLS.filter((t) => !names.includes(t)), []);
 });
 
 test('recommend returns the burn-rate set first, with next steps', async () => {

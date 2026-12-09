@@ -8,9 +8,11 @@ import {
   afterResetPreview,
   afterResourcesStatus,
   afterRunSet,
+  afterSetupAgentBuilder,
   afterVerify,
   forJob,
 } from '../core/guide.ts';
+import { setupAgentBuilder } from '../core/agent-builder.ts';
 import { exploreLinks } from '../core/links.ts';
 import { checkPrerequisites, defaultProbes } from '../core/prereqs.ts';
 import type { Probes } from '../core/prereqs.ts';
@@ -27,6 +29,8 @@ export interface HubDeps {
   listWorktrees?: () => WorktreeConfig[];
   probes?: Probes;
   resourceDeps?: ResourceDeps;
+  /** Port the hub listens on, for the URL Kibana's connector gets. Defaults to 7801. */
+  hubPort?: () => number;
 }
 
 function jobView(job: Job, tail = 20) {
@@ -190,6 +194,15 @@ export function createService(deps: HubDeps) {
           ? afterReset(result.affectedSets, result.deletedIndices.length)
           : afterResetPreview(set.id, result.affectedSets, result.indices),
       };
+    },
+
+    /** Connector, tools and agent in the worktree's Kibana. Safe to repeat. */
+    async setupAgentBuilder(worktree?: string) {
+      const config = resolve(await pickWorktree(worktree));
+      const report = await probes.kibana(config);
+      if (!report.ok) throw new Error(`Kibana is not reachable for ${config.name}: ${report.detail}. Start it first.`);
+      const setup = await setupAgentBuilder(config, deps.hubPort?.() ?? 7801, { request: deps.resourceDeps?.request });
+      return { ...setup, nextSteps: afterSetupAgentBuilder(setup.agent.name, config.name, setup.tools.missingOnHub) };
     },
 
     async verifySet(setId: string, worktree?: string) {

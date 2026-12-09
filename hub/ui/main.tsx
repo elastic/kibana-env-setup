@@ -6,6 +6,7 @@ import { icon as check } from '@elastic/eui/es/components/icon/assets/check';
 import { icon as chevronSingleDown } from '@elastic/eui/es/components/icon/assets/chevron_single_down';
 import { icon as chevronSingleRight } from '@elastic/eui/es/components/icon/assets/chevron_single_right';
 import { icon as clock } from '@elastic/eui/es/components/icon/assets/clock';
+import { icon as copy } from '@elastic/eui/es/components/icon/assets/copy';
 import { icon as cross } from '@elastic/eui/es/components/icon/assets/cross';
 import { icon as dot } from '@elastic/eui/es/components/icon/assets/dot';
 import { icon as empty } from '@elastic/eui/es/components/icon/assets/empty';
@@ -30,6 +31,7 @@ appendIconComponentCache({
   chevronSingleDown,
   chevronSingleRight,
   clock,
+  copy,
   cross,
   dot,
   empty,
