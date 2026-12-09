@@ -20,6 +20,7 @@ interface Fake {
   overview?: unknown | number;
   locations?: unknown | number;
   agents?: unknown | number;
+  stale?: unknown | number;
 }
 
 const goodOverview = {
@@ -45,14 +46,16 @@ function fakeKibana({
   overview = goodOverview,
   locations = [{ id: 'loc-1', label: 'Local agent', agentPolicyId: 'pol-1' }],
   agents = { items: [agent('synth-agent', 'online'), agent('fleet-server', 'online', 'fleet-server-policy')] },
+  stale = { priorRuns: [] },
 }: Fake = {}) {
-  const calls: Array<{ path: string; headers?: Record<string, string> }> = [];
+  const calls: Array<{ path: string; search: string; headers?: Record<string, string> }> = [];
   const request: HttpRequest = async (_method, url, options) => {
-    const { pathname } = new URL(url);
-    calls.push({ path: pathname, headers: options.headers });
+    const { pathname, search } = new URL(url);
+    calls.push({ path: pathname, search, headers: options.headers });
     const answer = (value: unknown) =>
       typeof value === 'number' ? { status: value, body: '{}' } : { status: 200, body: JSON.stringify(value) };
     if (pathname === '/internal/synthetics/overview_status') return answer(overview);
+    if (pathname === '/internal/synthetics/overview_status/stale') return answer(stale);
     if (pathname === '/api/synthetics/private_locations') return answer(locations);
     if (pathname === '/api/fleet/agents') return answer(agents);
     return { status: 404, body: '{}' };
@@ -63,6 +66,10 @@ function fakeKibana({
 test('reads monitors with their status, the private location and the agents', async () => {
   const { request, calls } = fakeKibana();
   const status = await syntheticsStatus(CONFIG, { request });
+
+  // A time range is what makes Kibana report stopped monitors as stale.
+  const overviewCall = calls.find((c) => c.path === '/internal/synthetics/overview_status');
+  assert.match(overviewCall!.search, /dateRangeStart=now-24h&dateRangeEnd=now/);
 
   assert.deepEqual(status.monitors.map((m) => `${m.name}:${m.status}:${m.type}`), [
     'DC Gateway:down:icmp',
@@ -140,7 +147,6 @@ test('re-run left monitors on an old location: the panel says which and what to 
   assert.match(steps, /moved the agent to "Default location 91c0". Move the monitors there/);
   // Explained by the location message; no confusing "run Fix" for an agent whose container is gone.
   assert.doesNotMatch(steps, /Agent old-agent is offline/);
-  assert.match(steps, /mock data/);
 });
 
 test('an offline Fleet Server record next to an online one is a leftover, not a problem to fix', async () => {
@@ -204,7 +210,7 @@ test('private locations also work when Kibana answers with an items wrapper', as
   assert.deepEqual((await syntheticsStatus(CONFIG, { request })).privateLocations.map((l) => l.label), ['Wrapped']);
 });
 
-test('next steps: nothing yet, healthy, and an offline agent with monitors still Up', async () => {
+test('next steps: nothing yet, healthy, and an offline agent', async () => {
   const empty = await syntheticsStatus(CONFIG, { request: fakeKibana({ overview: {}, locations: [], agents: { items: [] } }).request });
   assert.match(afterSyntheticsStatus(empty)[0], /Run synthetics-minimal/);
 
@@ -217,8 +223,7 @@ test('next steps: nothing yet, healthy, and an offline agent with monitors still
   });
   const steps = afterSyntheticsStatus(offline).join(' ');
   assert.match(steps, /"Local agent" has 4 monitors but no online agent/);
-  assert.match(steps, /If you broke it on purpose, run Fix/);
-  assert.match(steps, /They can still show Up/);
+  assert.match(steps, /If you broke it on purpose, press Fix/);
   assert.doesNotMatch(steps, /Everything looks healthy/);
 
   // An offline agent that belongs to no private location still gets its own line.
@@ -240,4 +245,28 @@ test('the service adds the worktree and next steps', async () => {
   assert.equal(result.worktree, CONFIG.name);
   assert.equal(result.monitors.length, 4);
   assert.ok(result.nextSteps.length > 0);
+});
+
+test('pending monitors whose last run is too old count as stale, like on the Synthetics page', async () => {
+  const old = new Date(Date.now() - 60 * 60_000).toISOString(); // 1 h ago, schedule 3 min → stale
+  const recent = new Date(Date.now() - 5 * 60_000).toISOString(); // 5 min ago → still pending
+  const pendingMonitor = (id: string, name: string) => ({ ...monitor(id, name, 'http', 'pending'), schedule: '3' });
+  const overview = {
+    ...goodOverview,
+    upConfigs: {},
+    pendingConfigs: { 'a-loc-1': pendingMonitor('a', 'Homepage'), 'b-loc-1': pendingMonitor('b', 'PostgreSQL Primary') },
+  };
+  const stale = {
+    priorRuns: [
+      { monitorQueryId: 'a', locationId: 'loc-1', timestamp: old, status: 'up' },
+      { monitorQueryId: 'b', locationId: 'loc-1', timestamp: recent, status: 'up' },
+    ],
+  };
+  const status = await syntheticsStatus(CONFIG, { request: fakeKibana({ overview, stale }).request });
+  assert.deepEqual(status.counts, { up: 0, down: 1, pending: 1, stale: 1, disabled: 1 });
+
+  // Older Kibana without the route: keep "pending", no error note.
+  const older = await syntheticsStatus(CONFIG, { request: fakeKibana({ overview, stale: 404 }).request });
+  assert.equal(older.counts.pending, 2);
+  assert.deepEqual(older.notes, []);
 });

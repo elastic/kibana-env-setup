@@ -169,7 +169,7 @@ export function afterSyntheticsStatus(status: SyntheticsStatus): string[] {
       steps.push(
         target
           ? `"${name}" has ${location.monitors} monitor${plural} but no online agent (0 of ${location.agentsTotal}). synthetics-minimal probably ran again and moved the agent to "${target}". Move the monitors there in Synthetics, then delete the old location.`
-          : `"${name}" has ${location.monitors} monitor${plural} but no online agent (0 of ${location.agentsTotal}). If you broke it on purpose, run Fix; otherwise check the agent in Fleet.`
+          : `"${name}" has ${location.monitors} monitor${plural} but no online agent (0 of ${location.agentsTotal}). If you broke it on purpose, press Fix on the Agent offline card under Failure scenarios; otherwise check the agent in Fleet.`
       );
     } else {
       steps.push(
@@ -190,10 +190,7 @@ export function afterSyntheticsStatus(status: SyntheticsStatus): string[] {
   for (const agent of status.agents.filter(
     (a) => a.status !== 'online' && !(a.location && deadLabels.has(a.location)) && !hasOnlineNeighbour(a)
   )) {
-    steps.push(`Agent ${agent.name} is ${agent.status}. If you did not break it on purpose, look at it in Fleet; if you did, run Fix.`);
-  }
-  if (dead.some((l) => l.monitors > 0) && status.counts.up > 0) {
-    steps.push('They can still show Up: their results are mock data. Trust the agent status.');
+    steps.push(`Agent ${agent.name} is ${agent.status}. If you did not break it on purpose, look at it in Fleet; if you did, press Fix on the Agent offline card.`);
   }
   if (steps.length === 0) steps.push('Everything looks healthy. Try a failure scenario to see how it shows up here.');
   return steps;

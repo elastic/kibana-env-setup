@@ -75,7 +75,9 @@ async function handleApi(
 
   if (method === 'GET' && path === '/sets') return send(res, 200, service.listSets());
   if (method === 'GET' && path === '/worktrees') return send(res, 200, await service.listWorktrees());
-  if (method === 'GET' && path === '/jobs') return send(res, 200, service.listJobs(20));
+  // The page's Log box scrolls, so send the whole run (the runner keeps up to 300 lines). With 20,
+  // the first step of a two-step set was cut off.
+  if (method === 'GET' && path === '/jobs') return send(res, 200, service.listJobs(200));
   if (method === 'GET' && jobMatch && !jobMatch[2]) return send(res, 200, service.getJob(jobMatch[1], 50));
   if (method === 'GET' && path === '/resources') {
     return send(res, 200, await service.resourcesStatus(requireString(url.searchParams.get('worktree'), 'worktree')));

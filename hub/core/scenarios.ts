@@ -14,19 +14,16 @@ export const SCENARIOS: Scenario[] = [
     breaks: 'Stops the Elastic Agent Docker container that runs the private location.',
     youWillSee: [
       'In Fleet, under Agents, the agent turns from Healthy to Offline.',
-      'The monitors keep their mock results, so they can still look Up. Trust the agent health in Fleet, not the monitor status.',
+      'In Synthetics, the monitors turn Stale (or Down) because no new results arrive.',
     ],
     visibleAfter: 'about 5 minutes',
     lookAt: [
       { label: 'Fleet agents', path: '/app/fleet/agents' },
       { label: 'Synthetics monitors', path: '/app/synthetics' },
     ],
-    fixes: 'Starts the stopped Elastic Agent containers again. The agent is back within about a minute.',
+    fixes: 'Starts this worktree\'s stopped Elastic Agent container again. The agent is back within about a minute.',
     requires: ['kibana', 'docker', 'stateful'],
-    caveats: [
-      'Break stops the first Elastic Agent container Docker lists, whether or not it belongs to this worktree. If several worktrees run Synthetics, check which agent went offline.',
-      'Fix starts every stopped Elastic Agent container, including other worktrees\'.',
-    ],
+    caveats: [],
   },
 ];
 

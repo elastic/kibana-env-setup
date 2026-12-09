@@ -284,13 +284,16 @@ for loc in locs:
     }
 
     _synth_find_agent_container() {
-      # Find the synthetics agent container (not Fleet Server)
-      docker ps -a --format '{{.ID}} {{.Names}} {{.Image}}' 2>/dev/null | while read cid cname cimg; do
-        if [[ "$cname" != *"fleet"* && "$cname" != *"Fleet"* ]] && \
-           [[ "$cimg" == *"elastic-agent"* || "$cname" == *"elastic-agent"* ]]; then
-          echo "$cid"; return
-        fi
-      done
+      # Find THIS instance's synthetics agent container (not Fleet Server, not another worktree's).
+      # Containers are named elastic-agent-<kibanaPort> (or elastic-agent-<space>-<kibanaPort>).
+      # $1 = "exited" to only list stopped ones; otherwise running ones are preferred.
+      local filter=()
+      [[ "$1" == "exited" ]] && filter=(--filter "status=exited")
+      docker ps -a "${filter[@]}" --format '{{.ID}} {{.Names}} {{.State}}' 2>/dev/null | \
+        awk -v port="$KIBANA_PORT" '
+          $2 ~ /^elastic-agent-/ && $2 !~ /fleet/ && $2 ~ ("-" port "$") {
+            print ($3 == "running" ? "0 " : "1 ") $1
+          }' | sort | awk -v all="$1" 'all == "exited" || NR == 1 {print $2}'
     }
 
     _synth_find_fleet_container() {
@@ -606,10 +609,9 @@ json.dump(item, sys.stdout)
 
         agent-offline)
           echo "🔧  Fix: Agent Offline"
-          echo "   Starting stopped elastic-agent containers..."
+          echo "   Starting this instance's stopped agent container (elastic-agent-*-${KIBANA_PORT})..."
           local started=0
-          for cid in $(docker ps -a --filter "status=exited" --format '{{.ID}} {{.Image}}' 2>/dev/null \
-                       | grep elastic-agent | awk '{print $1}'); do
+          for cid in $(_synth_find_agent_container exited); do
             docker start "$cid"
             started=$((started + 1))
           done
@@ -1340,9 +1342,67 @@ except Exception:
             echo "⚠  Could not unenroll ${n} leftover Offline agent record(s). They are harmless; remove them in Fleet → Agents if you like."
           fi
         }
+        # Older runs created a new location every time. Once the location in use has an online
+        # agent, remove the other locations this script made that have no monitors and no online
+        # agent: unenroll their agents, delete the location, then its agent policy. Locations with
+        # monitors, with an online agent, or not named "Default location …" are never touched.
+        local empty_py='import json, os, ssl, base64, urllib.request
+base = os.environ["KB"]
+auth = base64.b64encode(os.environ["AU"].encode()).decode()
+ctx = ssl._create_unverified_context()
+def get(path):
+    req = urllib.request.Request(base + path, headers={"Authorization": "Basic " + auth, "kbn-xsrf": "true", "elastic-api-version": "2023-10-31"})
+    with urllib.request.urlopen(req, timeout=30, context=ctx) as f:
+        return json.load(f)
+try:
+    keep = os.environ["KEEP"]
+    locs = get("/api/synthetics/private_locations")
+    locs = locs if isinstance(locs, list) else locs.get("items", [])
+    keep_pol = next((l.get("agentPolicyId") for l in locs if l.get("id") == keep), None)
+    mons = get("/api/synthetics/monitors?perPage=500").get("monitors", [])
+    agents = get("/api/fleet/agents?perPage=500&showInactive=false").get("items", [])
+    used = {y.get("id") for x in mons for y in x.get("locations", [])}
+    for l in locs:
+        pol = l.get("agentPolicyId") or ""
+        if l.get("id") == keep or not str(l.get("label", "")).startswith("Default location ") or l.get("id") in used:
+            continue
+        if pol and pol == keep_pol:
+            continue
+        mine = [a for a in agents if pol and a.get("policy_id") == pol]
+        if any(a.get("status") == "online" for a in mine):
+            continue
+        print("\t".join([l["id"], pol, l["label"], json.dumps([a["id"] for a in mine])]))
+except Exception:
+    pass'
+        _synth_remove_empty_locations() {
+          local rows row e_id e_pol e_label e_agents removed=0
+          rows=$(KB="$KIBANA_URL" AU="$AUTH" KEEP="$1" python3 -c "$empty_py" 2>/dev/null)
+          for row in ${(f)rows}; do
+            [[ -z "$row" ]] && continue
+            IFS=$'\t' read -r e_id e_pol e_label e_agents <<< "$row"
+            if [[ -n "$e_agents" && "$e_agents" != "[]" ]]; then
+              curl -s -X POST "$KIBANA_URL/api/fleet/agents/bulk_unenroll" -H "kbn-xsrf: true" \
+                -H "content-type: application/json" -u "$AUTH" --max-time 30 \
+                -d "{\"agents\":${e_agents},\"revoke\":true,\"force\":true}" >/dev/null 2>&1
+            fi
+            if curl -s -o /dev/null -w "%{http_code}" -X DELETE "$KIBANA_URL/api/synthetics/private_locations/${e_id}" \
+                -H "kbn-xsrf: true" -H "elastic-api-version: 2023-10-31" -u "$AUTH" --max-time 30 | grep -qE '^2'; then
+              [[ -n "$e_pol" ]] && curl -s -X POST "$KIBANA_URL/api/fleet/agent_policies/delete" -H "kbn-xsrf: true" \
+                -H "content-type: application/json" -u "$AUTH" --max-time 30 \
+                -d "{\"agentPolicyId\":\"${e_pol}\",\"force\":true}" >/dev/null 2>&1
+              echo "✓ Removed leftover private location ${e_label} (no monitors, no online agent) and its agent policy."
+              removed=$((removed + 1))
+            else
+              echo "⚠  Could not remove leftover private location ${e_label}; delete it in Synthetics → Settings if you like."
+            fi
+          done
+          return 0
+        }
+
         if [[ "$reuse" == true && "$pick_online" -gt 0 ]] && _rd_running "$ag_name" && { [[ "$fs_reuse" == true ]] || _rd_running "$fs_name"; }; then
           echo "✓ Already set up: ${pl_label} has ${pick_monitors} monitor(s) and an online agent (${ag_name}). Nothing changed."
           _synth_unenroll_leftovers "$pol_id"
+          _synth_remove_empty_locations "$loc_id"
           echo "  To start over: run-data synthetics reset, then run-data synthetics."
           return 0
         fi
@@ -1472,7 +1532,10 @@ except Exception:
           case "$agent_status" in
             online)
               echo "✓ Synthetics agent is healthy — monitors will run."
-              [[ "$USE_LEGACY_PL" != true ]] && _synth_unenroll_leftovers "$pol_id" ;;
+              if [[ "$USE_LEGACY_PL" != true ]]; then
+                _synth_unenroll_leftovers "$pol_id"
+                _synth_remove_empty_locations "$loc_id"
+              fi ;;
             none)
               echo "⚠  No synthetics agent enrolled. Check Fleet → Agents." ;;
             *)

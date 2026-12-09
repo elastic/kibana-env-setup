@@ -71,6 +71,48 @@ const BUCKETS: Array<[string, MonitorStatus]> = [
 
 const API_VERSION = { 'elastic-api-version': '2023-10-31' };
 const INTERNAL = { ...API_VERSION, 'x-elastic-internal-origin': 'Kibana' };
+const WINDOW = 'dateRangeStart=now-24h&dateRangeEnd=now';
+
+// Kibana's Synthetics page does a second step for "pending" monitors (no run inside the window):
+// it asks for their last run before the window and shows them as stale when that run is older than
+// max(2 × schedule, 15 min). We do the same so the hub's counts match Kibana's. Older Kibana versions
+// don't have this route; then we keep "pending".
+const STALE_FLOOR_MINUTES = 15;
+
+export function isRunStale(timestamp: string | undefined, scheduleMinutes: number, now = Date.now()): boolean {
+  if (!timestamp) return false;
+  const threshold = Math.max(scheduleMinutes * 2, STALE_FLOOR_MINUTES);
+  return (now - Date.parse(timestamp)) / 60_000 > threshold;
+}
+
+async function promoteStalePending(config: WorktreeConfig, overview: any, request: HttpRequest): Promise<void> {
+  const pending = overview?.pendingConfigs as Record<string, any> | undefined;
+  if (!pending || Object.keys(pending).length === 0) return;
+  const ids = [...new Set(Object.values(pending).map((m) => m.monitorQueryId).filter(Boolean))];
+  if (ids.length === 0) return;
+  let priorRuns: Array<{ monitorQueryId: string; locationId: string; timestamp: string }> = [];
+  try {
+    const res = await request(
+      'POST',
+      `${config.kibanaUrl}/internal/synthetics/overview_status/stale?${WINDOW}`,
+      { ...config, timeoutMs: 15_000, headers: INTERNAL },
+      { monitorQueryIds: ids }
+    );
+    if (res.status !== 200) return;
+    priorRuns = JSON.parse(res.body).priorRuns ?? [];
+  } catch {
+    return;
+  }
+  overview.staleConfigs ??= {};
+  for (const [key, meta] of Object.entries(pending)) {
+    const runs = priorRuns.filter((r) => r.monitorQueryId === meta.monitorQueryId);
+    const scheduleMinutes = Number(meta.schedule) || 0;
+    if (runs.some((r) => isRunStale(r.timestamp, scheduleMinutes))) {
+      overview.staleConfigs[key] = meta;
+      delete pending[key];
+    }
+  }
+}
 
 export async function syntheticsStatus(
   config: WorktreeConfig,
@@ -92,10 +134,14 @@ export async function syntheticsStatus(
   };
 
   const [overview, locations, fleet] = await Promise.all([
-    read('the monitors', '/internal/synthetics/overview_status', INTERNAL),
+    // Same live window as the Synthetics page. Without a range, Kibana skips its freshness check and
+    // reports a monitor whose agent stopped as its last known up/down instead of stale.
+    read('the monitors', `/internal/synthetics/overview_status?${WINDOW}`, INTERNAL),
     read('the private locations', '/api/synthetics/private_locations', API_VERSION),
     read('the Fleet agents', '/api/fleet/agents?perPage=100&showInactive=false', API_VERSION),
   ]);
+
+  await promoteStalePending(config, overview, request);
 
   const monitors: MonitorInfo[] = [];
   const emptyCounts = (): Record<MonitorStatus, number> => ({ up: 0, down: 0, pending: 0, stale: 0, disabled: 0 });
