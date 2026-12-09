@@ -29,6 +29,19 @@ test('unrelated use case returns nothing instead of a guess', () => {
   assert.deepEqual(recommend('kubernetes node drain', CATALOG), []);
 });
 
+test('weak matches are hidden when a clearly better set exists', () => {
+  const results = recommend('I need SLO burn rate test data', CATALOG);
+  assert.equal(results[0].id, 'slo-burning');
+  const best = results[0].score;
+  for (const result of results) assert.ok(result.score >= best / 3, `${result.id} scored ${result.score} vs ${best}`);
+  assert.ok(!results.some((r) => r.id === 'apm-simple'));
+});
+
+test('close scores are all kept', () => {
+  const results = recommend('private location and service map', CATALOG);
+  assert.ok(results.length >= 2, 'both Synthetics and APM should be listed');
+});
+
 test('every catalog entry is well formed', () => {
   const ids = new Set<string>();
   for (const set of CATALOG) {

@@ -14,6 +14,12 @@ const STOP_WORDS = new Set([
   'developing', 'work', 'working', 'some', 'data', 'how', 'do', 'can', 'page', 'pages', 'feature',
 ]);
 
+/**
+ * Sets scoring below this share of the best score are dropped. A single shared word can give a
+ * set a score of 2 next to a real match at 17; listing it looks like a second recommendation.
+ */
+const RELATIVE_CUTOFF = 1 / 3;
+
 export function tokenize(text: string): string[] {
   return text
     .toLowerCase()
@@ -31,7 +37,7 @@ export function recommend(useCase: string, catalog: StarterSet[]): Recommendatio
   const query = tokenize(useCase);
   const queryText = useCase.toLowerCase();
 
-  return catalog
+  const ranked = catalog
     .map((set, order) => {
       const tags = new Set(set.tags.flatMap(tokenize));
       const useCaseTokens = new Set(set.useCases.flatMap(tokenize));
@@ -60,4 +66,7 @@ export function recommend(useCase: string, catalog: StarterSet[]): Recommendatio
     .filter(({ rec }) => rec.score > 0)
     .sort((a, b) => b.rec.score - a.rec.score || a.order - b.order)
     .map(({ rec }) => rec);
+
+  const best = ranked[0]?.score ?? 0;
+  return ranked.filter((rec) => rec.score >= best * RELATIVE_CUTOFF);
 }
