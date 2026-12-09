@@ -11,6 +11,7 @@ A tmux + git worktrees setup that eliminates context-switching overhead, runs mu
 - Manages git worktrees so each session has its own isolated checkout
 - Assigns ports automatically — `kibana-feat` always gets the default ports (5601/9200) so you never need to remember them
 - Spins up temporary sessions for PR reviews or hotfixes alongside your active work
+- Gives you ready-made test data (SLOs, APM, Synthetics) from a web page, from Kibana's Agent Builder or from Claude Code: see the [data hub](#test-data-hub)
 
 ---
 
@@ -308,6 +309,18 @@ Replaces the two manual tabs (`yarn es serverless --projectType observability` +
 Both YAML formats are detected by `kbn-start.sh`:
 - **Template format**: `elasticsearch.hosts:` → `- "http://..."`
 - **oblt-cli format**: `elasticsearch:` → `hosts: https://...`
+
+---
+
+## Test data hub
+
+New here and not sure which data to ingest? The [data hub](hub/README.md) wraps `run-data.sh` in ready-made **starter sets** (SLOs, APM, Synthetics). Pick what you are working on, run it, and open the result in Kibana. It works from a web page, from a chat inside Kibana (Agent Builder), and from Claude Code or Cursor.
+
+```bash
+cd hub && npm install && npm start    # needs Node 22.18 or newer; then open http://localhost:7801/
+```
+
+Run `./dev-start.sh setup` first (the hub reads `~/.kibana-dev.conf`) and start Kibana in the worktree you want. Details, prerequisites per set and the Agent Builder setup are in [hub/README.md](hub/README.md).
 
 ---
 
