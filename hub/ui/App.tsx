@@ -17,12 +17,25 @@ import {
 } from '@elastic/eui';
 import type { EuiGlobalToastListToast as Toast } from '@elastic/eui';
 import { api } from './api.ts';
-import type { AgentBuilderResult, JobView, Recommendation, RuleStatus, SloStatus, StarterSet, Worktree } from './api.ts';
+import type {
+  AgentBuilderResult,
+  JobView,
+  Recommendation,
+  RuleStatus,
+  Scenario,
+  SloStatus,
+  StarterSet,
+  SyntheticsView,
+  Worktree,
+} from './api.ts';
+import { scenarioState } from '../core/scenarios.ts';
 import { AgentBuilderPanel } from './components/AgentBuilderPanel.tsx';
 import { JobPanel } from './components/JobPanel.tsx';
 import { NextSteps } from './components/NextSteps.tsx';
 import { ResourcesPanel } from './components/ResourcesPanel.tsx';
+import { ScenarioCard } from './components/ScenarioCard.tsx';
 import { SetCard } from './components/SetCard.tsx';
+import { SyntheticsPanel } from './components/SyntheticsPanel.tsx';
 
 const JOB_POLL_MS = 3000;
 const SLOW_POLL_MS = 15000;
@@ -41,6 +54,9 @@ export function App() {
     rules: [],
     nextSteps: [],
   });
+  const [synthetics, setSynthetics] = useState<SyntheticsView>();
+  const [scenarios, setScenarios] = useState<Scenario[]>([]);
+  const [scenarioIntro, setScenarioIntro] = useState('');
   const [agentSetup, setAgentSetup] = useState<AgentBuilderResult>();
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -84,6 +100,13 @@ export function App() {
 
   useEffect(() => {
     api.sets().then((r) => setSets(r.sets)).catch((e) => toast('Could not load the starter sets', 'danger', e.message));
+    api
+      .scenarios()
+      .then((r) => {
+        setScenarios(r.scenarios);
+        setScenarioIntro(r.nextSteps[0] ?? '');
+      })
+      .catch((e) => toast('Could not load the failure scenarios', 'danger', e.message));
     loadWorktrees().catch((e) => toast('Could not list worktrees', 'danger', e.message));
     const slow = setInterval(() => loadWorktrees().catch(() => {}), SLOW_POLL_MS);
     return () => clearInterval(slow);
@@ -101,11 +124,40 @@ export function App() {
     return () => clearInterval(timer);
   }, [loadResources]);
 
+  const loadSynthetics = useCallback(async () => {
+    if (!current?.kibanaUp) return setSynthetics(undefined);
+    setSynthetics(await api.synthetics(current.name));
+  }, [current?.name, current?.kibanaUp]);
+
+  useEffect(() => {
+    loadSynthetics().catch(() => {});
+    const timer = setInterval(() => loadSynthetics().catch(() => {}), SLOW_POLL_MS);
+    return () => clearInterval(timer);
+  }, [loadSynthetics]);
+
   const recommended = useMemo(() => new Set((recommendations ?? []).slice(0, 1).map((r) => r.id)), [recommendations]);
   const runningKey = (setId: string) => `${setId}@${selected}`;
   const isRunning = (setId: string) =>
     jobs.some((j) => j.setId === setId && j.worktree === selected && j.status === 'running');
   const setTitle = (id: string) => sets.find((s) => s.id === id)?.title ?? id;
+  const jobTitle = (job: JobView) =>
+    job.scenario
+      ? `${job.scenario.action === 'break' ? 'Break' : 'Fix'}: ${scenarios.find((s) => s.id === job.scenario!.id)?.title ?? job.scenario.id}`
+      : setTitle(job.setId);
+
+  const runScenario = (scenario: Scenario, action: 'break' | 'fix') =>
+    withBusy(`scenario-${scenario.id}`, async () => {
+      const result =
+        action === 'break'
+          ? await api.breakScenario(scenario.id, selected)
+          : await api.fixScenario(scenario.id, selected);
+      toast(
+        result.started ? `${scenario.title}: ${action} started` : `${scenario.title} could not ${action}`,
+        result.started ? 'success' : 'warning',
+        result.nextSteps.join(' ')
+      );
+      await loadJobs();
+    });
 
   const run = (setId: string) =>
     withBusy(runningKey(setId), async () => {
@@ -241,6 +293,47 @@ export function App() {
           ))}
         </EuiFlexGrid>
 
+        {scenarios.length > 0 && (
+          <>
+            <EuiSpacer size="xl" />
+            <EuiTitle size="s">
+              <h2>Failure scenarios</h2>
+            </EuiTitle>
+            <EuiSpacer size="xs" />
+            <EuiText size="s" color="subdued">
+              <p>{scenarioIntro}</p>
+            </EuiText>
+            <EuiSpacer size="s" />
+            <EuiFlexGroup direction="column" gutterSize="m">
+              {scenarios.map((scenario) => (
+                <EuiFlexItem key={scenario.id}>
+                  <ScenarioCard
+                    scenario={scenario}
+                    state={scenarioState(jobs, selected, scenario.id)}
+                    kibanaUrl={current?.kibanaUp ? current.kibanaUrl : undefined}
+                    disabledReason={disabledReason}
+                    onBreak={() => runScenario(scenario, 'break')}
+                    onFix={() => runScenario(scenario, 'fix')}
+                  />
+                </EuiFlexItem>
+              ))}
+            </EuiFlexGroup>
+          </>
+        )}
+
+        {current?.kibanaUp && (
+          <>
+            <EuiSpacer size="m" />
+            <SyntheticsPanel
+              worktree={current.name}
+              kibanaUrl={current.kibanaUrl}
+              status={synthetics?.worktree === current.name ? synthetics : undefined}
+              busy={Boolean(busy.synthetics)}
+              onRefresh={() => withBusy('synthetics', loadSynthetics)}
+            />
+          </>
+        )}
+
         <EuiSpacer size="xl" />
         <EuiTitle size="s">
           <h2>Jobs</h2>
@@ -256,7 +349,7 @@ export function App() {
               <EuiFlexItem key={job.id}>
                 <JobPanel
                   job={job}
-                  setTitle={setTitle(job.setId)}
+                  setTitle={jobTitle(job)}
                   stopping={Boolean(busy[`stop-${job.id}`])}
                   onStop={() =>
                     withBusy(`stop-${job.id}`, async () => {

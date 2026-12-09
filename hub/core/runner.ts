@@ -65,7 +65,7 @@ export class Runner {
   }
 
   /** Returns at once. A set already running in the same worktree is returned, not started twice. */
-  start(set: StarterSet, config: WorktreeConfig): Job {
+  start(set: StarterSet, config: WorktreeConfig, scenario?: Job['scenario']): Job {
     const running = [...this.jobs.values()].find(
       (j) => j.status === 'running' && j.setId === set.id && j.worktree === config.name
     );
@@ -82,6 +82,7 @@ export class Runner {
       stepDescription: '',
       startedAt: new Date().toISOString(),
       log: [],
+      ...(scenario ? { scenario } : {}),
     };
     this.jobs.set(job.id, job);
     void this.runSteps(job, set, config);

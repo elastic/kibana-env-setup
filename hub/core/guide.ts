@@ -1,5 +1,6 @@
 import type { Recommendation } from './advisor.ts';
-import type { Job, PrerequisiteReport, StarterSet } from './types.ts';
+import type { SyntheticsStatus } from './synthetics.ts';
+import type { Job, PrerequisiteReport, Scenario, StarterSet } from './types.ts';
 
 /**
  * Suggestions for what to do next, based on the current state. Every tool returns
@@ -142,6 +143,88 @@ export function afterReset(affectedSets: string[], deleted: number): string[] {
     `Data deleted for ${affectedSets.join(' and ')} (they share the same indices).`,
     'Run the set again: it backfills the last 24 hours and its SLO starts from clean data.',
   ];
+}
+
+/** "Default location 6bf26753-22e9-4a43-ac79-ebaf4219a943" → "Default location 6bf26753": still unique, readable. */
+export const shortLocationLabel = (label: string) =>
+  label.replace(/\b([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i, '$1');
+
+export function afterSyntheticsStatus(status: SyntheticsStatus): string[] {
+  const steps: string[] = [];
+  if (status.monitors.length === 0 && status.agents.length === 0) {
+    return ['No Synthetics monitors or agents here yet. Run synthetics-minimal to get four monitors and a private location.'];
+  }
+  if (status.monitors.length === 0) steps.push('There are agents but no monitors. Run synthetics-minimal to create the monitors.');
+
+  // A location is only as healthy as the agents of its policy. Re-running synthetics-minimal
+  // creates a new location and moves the only agent there, so the old one keeps its monitors
+  // and an agent that no longer exists.
+  const dead = status.privateLocations.filter((l) => l.agentsOnline === 0);
+  const alive = status.privateLocations.filter((l) => (l.agentsOnline ?? 0) > 0);
+  for (const location of dead) {
+    const name = shortLocationLabel(location.label);
+    if (location.monitors > 0) {
+      const target = alive.length ? shortLocationLabel(alive[0].label) : undefined;
+      const plural = location.monitors === 1 ? '' : 's';
+      steps.push(
+        target
+          ? `"${name}" has ${location.monitors} monitor${plural} but no online agent (0 of ${location.agentsTotal}). synthetics-minimal probably ran again and moved the agent to "${target}". Move the monitors there in Synthetics, then delete the old location.`
+          : `"${name}" has ${location.monitors} monitor${plural} but no online agent (0 of ${location.agentsTotal}). If you broke it on purpose, run Fix; otherwise check the agent in Fleet.`
+      );
+    } else {
+      steps.push(
+        `"${name}" has no monitors and no online agent: it is left over from an earlier run. You can delete it in Synthetics settings, and its agent policy in Fleet.`
+      );
+    }
+  }
+  // Offline agents that need a word of their own. Left out: those in a dead location (explained
+  // above) and leftovers. run-data.sh replaces the agent and Fleet Server containers on every run,
+  // and Fleet keeps the old agents' records as Offline, so an offline agent with an online
+  // neighbour in the same location or policy is a record of a container that no longer exists.
+  const deadLabels = new Set(dead.map((l) => l.label));
+  const hasOnlineNeighbour = (agent: SyntheticsStatus['agents'][number]) =>
+    agent.location !== null && status.agents.some((o) => o !== agent && o.location === agent.location && o.status === 'online');
+  for (const agent of status.agents.filter(
+    (a) => a.status !== 'online' && !(a.location && deadLabels.has(a.location)) && !hasOnlineNeighbour(a)
+  )) {
+    steps.push(`Agent ${agent.name} is ${agent.status}. If you did not break it on purpose, look at it in Fleet; if you did, run Fix.`);
+  }
+  if (dead.some((l) => l.monitors > 0) && status.counts.up > 0) {
+    steps.push('They can still show Up: their results are mock data. Trust the agent status.');
+  }
+  if (steps.length === 0) steps.push('Everything looks healthy. Try a failure scenario to see how it shows up here.');
+  return steps;
+}
+
+export const SCENARIO_INTRO =
+  'Failure scenarios break a running Synthetics set on purpose and undo it again. Run synthetics-minimal first, break one scenario, look at where it shows up, then fix it.';
+
+export function afterScenarioStart(scenario: Scenario, action: 'break' | 'fix', job: Job | undefined, report: PrerequisiteReport): string[] {
+  if (!job) {
+    const failed = report.checks.filter((c) => !c.ok).map((c) => c.detail);
+    return [...failed.map((d) => `Fix first: ${d}`), 'Then try again.'];
+  }
+  return [`${action === 'break' ? 'Breaking' : 'Fixing'} "${scenario.title}". Check the status of ${job.id} in a few seconds.`];
+}
+
+export function forScenarioJob(job: Job, scenario: Scenario): string[] {
+  const action = job.scenario?.action ?? 'break';
+  if (job.status === 'failed') {
+    return [
+      `The ${action} failed: ${job.error ?? 'see the last log lines'}.`,
+      `${scenario.title} needs ${scenario.setId} to be running first. If it is not, run that set and try again.`,
+      ...(action === 'break' ? ['Nothing was broken, so there is nothing to fix.'] : []),
+    ];
+  }
+  if (job.status === 'running') return ['Working on it. Check again in a few seconds.'];
+  if (job.status === 'stopped') return ['The job was stopped before it finished. Run Fix to be sure everything is back to normal.'];
+  if (action === 'break') {
+    return [
+      `Broken. It shows up in Kibana after ${scenario.visibleAfter}. Then: ${scenario.youWillSee.join(' ')}`,
+      'Open the links to look, and run Fix when you are done.',
+    ];
+  }
+  return [`Fixed. ${scenario.fixes}`];
 }
 
 export function afterSetupAgentBuilder(agentName: string, worktree: string, missingOnHub: string[]): string[] {

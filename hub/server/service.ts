@@ -1,8 +1,14 @@
 import { recommend } from '../core/advisor.ts';
 import { getSet, listSets } from '../core/catalog.ts';
+import { SCENARIOS, getScenario, scenarioAsSet, scenarioState } from '../core/scenarios.ts';
+import { syntheticsStatus } from '../core/synthetics.ts';
 import {
+  SCENARIO_INTRO,
+  afterSyntheticsStatus,
   afterCleanup,
   afterListWorktrees,
+  afterScenarioStart,
+  forScenarioJob,
   afterRecommend,
   afterReset,
   afterResetPreview,
@@ -79,6 +85,15 @@ export function createService(deps: HubDeps) {
 
   /** Links only once data is flowing or the set finished; a failed job has nothing to look at. */
   const linksFor = (job: Job) => {
+    if (job.scenario) {
+      if (job.status !== 'succeeded') return undefined;
+      try {
+        const { kibanaUrl } = resolve(job.worktree);
+        return getScenario(job.scenario.id).lookAt.map(({ label, path }) => ({ label, url: `${kibanaUrl}${path}` }));
+      } catch {
+        return undefined;
+      }
+    }
     const hasData = job.phase === 'ingesting' || job.status === 'succeeded';
     if (!hasData) return undefined;
     const created = (job.resources?.items ?? []).map((item) => ({
@@ -95,8 +110,34 @@ export function createService(deps: HubDeps) {
   const fullJob = (job: Job, tail?: number) => ({
     ...jobView(job, tail),
     explore: linksFor(job),
-    nextSteps: forJob(job, getSet(job.setId)),
+    nextSteps: job.scenario ? forScenarioJob(job, getScenario(job.scenario.id)) : forJob(job, getSet(job.setId)),
   });
+
+  /** Break or fix one scenario. The same checks as for a set, plus: one job per scenario at a time. */
+  const runScenario = async (action: 'break' | 'fix', scenarioId: string, worktree?: string) => {
+    const scenario = getScenario(scenarioId);
+    const config = resolve(await pickWorktree(worktree));
+    if (scenarioState(runner.list(), config.name, scenario.id) === 'working') {
+      throw new Error(`A job for "${scenario.id}" is still running in ${config.name}. Check its status first.`);
+    }
+    const set = scenarioAsSet(scenario, action);
+    const report = await checkPrerequisites(set, config, probes);
+    if (!report.ready) {
+      return {
+        started: false,
+        worktree: config.name,
+        prerequisites: report,
+        nextSteps: afterScenarioStart(scenario, action, undefined, report),
+      };
+    }
+    const job = runner.start(set, config, { id: scenario.id, action });
+    return {
+      started: true,
+      worktree: config.name,
+      job: jobView(job),
+      nextSteps: afterScenarioStart(scenario, action, job, report),
+    };
+  };
 
   return {
     listSets() {
@@ -195,6 +236,20 @@ export function createService(deps: HubDeps) {
           : afterResetPreview(set.id, result.affectedSets, result.indices),
       };
     },
+
+    /** Monitors, private locations and Fleet agents in a worktree: the Synthetics counterpart of resourcesStatus. */
+    async syntheticsStatus(worktree?: string) {
+      const config = resolve(await pickWorktree(worktree));
+      const status = await syntheticsStatus(config, { request: deps.resourceDeps?.request });
+      return { ...status, worktree: config.name, nextSteps: afterSyntheticsStatus(status) };
+    },
+
+    listScenarios() {
+      return { scenarios: SCENARIOS, nextSteps: [SCENARIO_INTRO] };
+    },
+
+    breakScenario: (scenarioId: string, worktree?: string) => runScenario('break', scenarioId, worktree),
+    fixScenario: (scenarioId: string, worktree?: string) => runScenario('fix', scenarioId, worktree),
 
     /** Connector, tools and agent in the worktree's Kibana. Safe to repeat. */
     async setupAgentBuilder(worktree?: string) {

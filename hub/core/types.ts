@@ -55,6 +55,31 @@ export interface SloSpec {
   objective: { target: number };
 }
 
+/**
+ * A failure you can inject into a running set and undo again (`run-data synthetics break|fix <id>`).
+ * Each one is described in plain words, so nobody has to read the script to know what it does.
+ */
+export interface Scenario {
+  /** The id run-data.sh knows. */
+  id: string;
+  title: string;
+  /** The set that has to be running first. */
+  setId: string;
+  /** What Break does, in plain words. */
+  breaks: string;
+  /** What you should observe afterwards. */
+  youWillSee: string[];
+  /** How long until it shows up in Kibana. */
+  visibleAfter: string;
+  /** Pages worth opening. Paths are relative to the Kibana URL. */
+  lookAt: Array<{ label: string; path: string }>;
+  /** What Fix does, in plain words. */
+  fixes: string;
+  requires: Requirement[];
+  /** Things the script does that surprise people. Shown on the card. */
+  caveats?: string[];
+}
+
 export interface ResourceItem {
   kind: 'slo' | 'rule';
   id: string;
@@ -115,4 +140,6 @@ export interface Job {
   log: string[];
   /** Present for sets with resources: progress of creating the SLO and rule. */
   resources?: JobResources;
+  /** Present when this job breaks or fixes a scenario instead of ingesting a set. */
+  scenario?: { id: string; action: 'break' | 'fix' };
 }

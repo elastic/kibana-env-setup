@@ -99,6 +99,19 @@ async function handleApi(
       await service.resetData(requireString(body.setId, 'setId'), requireString(body.worktree, 'worktree'), body.confirm === true)
     );
   }
+  if (method === 'GET' && path === '/synthetics') {
+    return send(res, 200, await service.syntheticsStatus(requireString(url.searchParams.get('worktree'), 'worktree')));
+  }
+  if (method === 'GET' && path === '/scenarios') return send(res, 200, service.listScenarios());
+  if (method === 'POST' && (path === '/scenarios/break' || path === '/scenarios/fix')) {
+    const scenarioId = requireString(body.scenarioId, 'scenarioId');
+    const worktree = requireString(body.worktree, 'worktree');
+    return send(
+      res,
+      200,
+      path === '/scenarios/break' ? await service.breakScenario(scenarioId, worktree) : await service.fixScenario(scenarioId, worktree)
+    );
+  }
   if (method === 'POST' && path === '/agent-builder/setup') {
     return send(res, 200, await service.setupAgentBuilder(requireString(body.worktree, 'worktree')));
   }

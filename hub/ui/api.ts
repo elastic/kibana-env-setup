@@ -1,8 +1,11 @@
 import type { AgentBuilderSetup } from '../core/agent-builder.ts';
-import type { Job, PrerequisiteReport, ResourceItem, StarterSet, WorktreeInfo } from '../core/types.ts';
+import type { AgentInfo, LocationInfo, MonitorInfo, SyntheticsStatus } from '../core/synthetics.ts';
+import type { Job, PrerequisiteReport, ResourceItem, Scenario, StarterSet, WorktreeInfo } from '../core/types.ts';
 
 export type { StarterSet };
 export type AgentBuilderResult = AgentBuilderSetup & { nextSteps: string[] };
+export type { AgentInfo, LocationInfo, MonitorInfo };
+export type SyntheticsView = SyntheticsStatus & { worktree: string; nextSteps: string[] };
 
 export interface Link {
   label: string;
@@ -12,6 +15,8 @@ export interface Link {
 export interface Worktree extends WorktreeInfo {
   kibanaUp: boolean;
 }
+
+export type { Scenario };
 
 export type JobView = Omit<Job, 'log'> & {
   logTail: string[];
@@ -82,6 +87,13 @@ export const api = {
       '/resources/cleanup',
       { worktree }
     ),
+  synthetics: (worktree: string) =>
+    call<SyntheticsView>('GET', `/synthetics?worktree=${encodeURIComponent(worktree)}`),
+  scenarios: () => call<{ scenarios: Scenario[]; nextSteps: string[] }>('GET', '/scenarios'),
+  breakScenario: (scenarioId: string, worktree: string) =>
+    call<RunResult>('POST', '/scenarios/break', { scenarioId, worktree }),
+  fixScenario: (scenarioId: string, worktree: string) =>
+    call<RunResult>('POST', '/scenarios/fix', { scenarioId, worktree }),
   setupAgentBuilder: (worktree: string) =>
     call<AgentBuilderResult>('POST', '/agent-builder/setup', { worktree }),
   // The page asks in its own dialog (which names the sets sharing the data), so it confirms here.
