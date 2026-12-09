@@ -37,7 +37,7 @@ function headline(status: SyntheticsView): { color: string; text: string } {
   }
   const notRunning = status.privateLocations.filter(isDead).reduce((n, l) => n + l.monitors, 0);
   if (notRunning > 0) {
-    return { color: 'danger', text: `${notRunning} of ${total} monitors are not running: their location has no online agent.` };
+    return { color: 'danger', text: `${notRunning} of ${total} monitors are on a location with no online agent.` };
   }
   if (status.privateLocations.some((l) => l.agentsOnline === null)) {
     return { color: 'subdued', text: `${total} monitors (${summary(status.counts)}). Agent status unknown.` };

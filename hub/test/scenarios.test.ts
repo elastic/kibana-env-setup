@@ -166,3 +166,12 @@ test('scenarioProgress: a countdown after Break, a recovery note after Fix, noth
   assert.equal(afterFix?.expectedBy, undefined);
   assert.equal(scenarioProgress([done('break', t0)], 'b', s, t0), undefined);
 });
+
+test('fleet-degraded runs the script with its own id and is a separate scenario from agent-offline', () => {
+  const s = getScenario('fleet-degraded');
+  assert.deepEqual(scenarioAsSet(s, 'break').steps[0].args, ['synthetics', 'break', 'fleet-degraded']);
+  assert.deepEqual(scenarioAsSet(s, 'fix').steps[0].args, ['synthetics', 'fix', 'fleet-degraded']);
+  const broke = { worktree: 'a', status: 'succeeded' as const, scenario: { id: 'fleet-degraded', action: 'break' as const } };
+  assert.equal(scenarioState([broke], 'a', 'fleet-degraded'), 'broken');
+  assert.equal(scenarioState([broke], 'a', 'agent-offline'), 'ok');
+});

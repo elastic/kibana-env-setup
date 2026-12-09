@@ -1,12 +1,12 @@
-import { EuiAccordion, EuiBadge, EuiButton, EuiCallOut, EuiFlexGroup, EuiFlexItem, EuiPanel, EuiSpacer, EuiText, EuiTitle, EuiToolTip } from '@elastic/eui';
+import { EuiBadge, EuiButtonEmpty, EuiButtonIcon, EuiFlexGroup, EuiFlexItem, EuiIcon, EuiPopover, EuiText, EuiToolTip } from '@elastic/eui';
 import { useEffect, useState, type ReactElement } from 'react';
 import { scenarioProgress, type ScenarioState } from '../../core/scenarios.ts';
 import type { JobView, Scenario } from '../api.ts';
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-/** "Kibana should show it around 10:07 (in about 3 min)" while waiting; re-renders every 15 s. */
-function Waiting({ jobs, worktree, scenario }: { jobs: JobView[]; worktree: string; scenario: Scenario }) {
+/** One line while Kibana catches up: "Broken at 10:02 · shows in Kibana around 10:07 (~3 min)". */
+function Waiting({ jobs, worktree, scenario, fallback }: { jobs: JobView[]; worktree: string; scenario: Scenario; fallback: ReactElement }) {
   const [now, setNow] = useState(Date.now());
   const progress = scenarioProgress(jobs, worktree, scenario, now);
   useEffect(() => {
@@ -14,32 +14,66 @@ function Waiting({ jobs, worktree, scenario }: { jobs: JobView[]; worktree: stri
     const timer = setInterval(() => setNow(Date.now()), 15_000);
     return () => clearInterval(timer);
   }, [Boolean(progress)]);
-  if (!progress) return null;
+  if (!progress) return fallback;
 
   const minutesLeft = progress.expectedBy ? Math.max(0, Math.ceil((Date.parse(progress.expectedBy) - now) / 60_000)) : 0;
-  const title =
+  const text =
     progress.action === 'break'
-      ? `Broken at ${time(progress.since)}. Kibana should show it around ${time(progress.expectedBy!)}${minutesLeft > 0 ? ` (in about ${minutesLeft} min)` : ''}.`
-      : `Fixed at ${time(progress.since)}. Recovering…`;
+      ? `Broken at ${time(progress.since)} · shows in Kibana around ${time(progress.expectedBy!)}${minutesLeft > 0 ? ` (~${minutesLeft} min)` : ''}`
+      : `Fixed at ${time(progress.since)} · recovering`;
   return (
-    <>
-      <EuiSpacer size="s" />
-      <EuiCallOut size="s" color={progress.action === 'break' ? 'warning' : 'success'} iconType="clock" title={title}>
-        <EuiText size="s">
-          <p>{progress.message}</p>
-        </EuiText>
-      </EuiCallOut>
-    </>
+    <EuiToolTip content={progress.message}>
+      <EuiText size="xs" color={progress.action === 'break' ? 'warning' : 'success'} tabIndex={0}>
+        <EuiIcon type="clock" size="s" /> {text}
+      </EuiText>
+    </EuiToolTip>
   );
 }
 
-const STATE: Record<ScenarioState, { color: string; label: string }> = {
-  ok: { color: 'hollow', label: 'Not broken' },
-  broken: { color: 'danger', label: 'Broken' },
-  working: { color: 'primary', label: 'Working' },
-};
+/** What you will see, where, and what Fix does: behind an info icon to keep the row short. */
+function Details({ scenario, kibanaUrl }: { scenario: Scenario; kibanaUrl?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <EuiPopover
+      isOpen={open}
+      closePopover={() => setOpen(false)}
+      panelStyle={{ maxWidth: 420 }}
+      button={
+        <EuiButtonIcon iconType="info" aria-label={`What ${scenario.title} does`} onClick={() => setOpen((o) => !o)} />
+      }
+    >
+      <EuiText size="s">
+        <p>{scenario.breaks}</p>
+        <p>
+          <strong>You will see</strong> (after {scenario.visibleAfter}):
+        </p>
+        <ul>
+          {scenario.youWillSee.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+        {kibanaUrl && (
+          <p>
+            Look here:{' '}
+            {scenario.lookAt.map((link, i) => (
+              <span key={link.path}>
+                {i > 0 && ', '}
+                <a href={`${kibanaUrl}${link.path}`} target="_blank" rel="noreferrer">
+                  {link.label}
+                </a>
+              </span>
+            ))}
+          </p>
+        )}
+        <p>
+          <strong>Fix:</strong> {scenario.fixes}
+        </p>
+      </EuiText>
+    </EuiPopover>
+  );
+}
 
-/** One failure you can inject and undo. Fix is always offered: the hub forgets state when it restarts. */
+/** One failure you can inject and undo, as a single row. Fix is always offered: the hub forgets state when it restarts. */
 export function ScenarioCard({
   scenario,
   state,
@@ -60,87 +94,48 @@ export function ScenarioCard({
   onFix: () => void;
 }) {
   const working = state === 'working';
+  const disabled = Boolean(disabledReason) || working;
   const withReason = (button: ReactElement) =>
     disabledReason ? <EuiToolTip content={disabledReason}>{button}</EuiToolTip> : button;
 
   return (
-    <EuiPanel hasBorder paddingSize="m">
-      <EuiFlexGroup gutterSize="s" alignItems="center" responsive={false} wrap>
-        <EuiFlexItem grow={false}>
-          <EuiTitle size="xs">
-            <h3>{scenario.title}</h3>
-          </EuiTitle>
-        </EuiFlexItem>
-        <EuiFlexItem grow={false}>
-          <EuiBadge color={STATE[state].color}>{STATE[state].label}</EuiBadge>
-        </EuiFlexItem>
-        <EuiFlexItem grow={false}>
-          <EuiText size="xs" color="subdued">
-            <code>{scenario.id}</code>
-          </EuiText>
-        </EuiFlexItem>
-      </EuiFlexGroup>
-      <EuiSpacer size="xs" />
-      <EuiText size="s">
-        <p>{scenario.breaks}</p>
-      </EuiText>
-      <EuiAccordion id={`see-${scenario.id}`} buttonContent={`What you will see (after ${scenario.visibleAfter})`} paddingSize="s">
+    <EuiFlexGroup gutterSize="s" alignItems="center" responsive={false} wrap>
+      <EuiFlexItem grow={false} style={{ minWidth: 150 }}>
         <EuiText size="s">
-          <ul>
-            {scenario.youWillSee.map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
-          {kibanaUrl && (
-            <p>
-              Look here:{' '}
-              {scenario.lookAt.map((link, i) => (
-                <span key={link.path}>
-                  {i > 0 && ', '}
-                  <a href={`${kibanaUrl}${link.path}`} target="_blank" rel="noreferrer">
-                    {link.label}
-                  </a>
-                </span>
-              ))}
-            </p>
-          )}
-          <p>
-            <strong>Fix:</strong> {scenario.fixes}
-          </p>
+          <strong>{scenario.title}</strong>
         </EuiText>
-      </EuiAccordion>
-      {scenario.caveats?.length ? (
-        <>
-          <EuiSpacer size="xs" />
-          <EuiCallOut size="s" color="warning" iconType="warning" title="Good to know">
-            <EuiText size="s">
-              <ul>
-                {scenario.caveats.map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
-              </ul>
+      </EuiFlexItem>
+      <EuiFlexItem grow={false}>
+        <Details scenario={scenario} kibanaUrl={kibanaUrl} />
+      </EuiFlexItem>
+      <EuiFlexItem grow={false}>
+        {state === 'broken' && <EuiBadge color="danger">Broken</EuiBadge>}
+        {working && <EuiBadge color="primary">Working…</EuiBadge>}
+      </EuiFlexItem>
+      <EuiFlexItem>
+        {(() => {
+          const summary = (
+            <EuiText size="s" color="subdued">
+              {scenario.summary}
             </EuiText>
-          </EuiCallOut>
-        </>
-      ) : null}
-      {state !== 'working' && <Waiting jobs={jobs} worktree={worktree} scenario={scenario} />}
-      <EuiSpacer size="s" />
-      <EuiFlexGroup gutterSize="s" responsive={false}>
-        <EuiFlexItem grow={false}>
-          {withReason(
-            <EuiButton size="s" color="danger" iconType="stop" onClick={onBreak} isDisabled={Boolean(disabledReason) || working}>
-              Break
-            </EuiButton>
-          )}
-        </EuiFlexItem>
-        <EuiFlexItem grow={false}>
-          {withReason(
-            <EuiButton size="s" color="success" iconType="check" onClick={onFix} isDisabled={Boolean(disabledReason) || working}>
-              Fix
-            </EuiButton>
-          )}
-        </EuiFlexItem>
-      </EuiFlexGroup>
-    </EuiPanel>
+          );
+          return working ? summary : <Waiting jobs={jobs} worktree={worktree} scenario={scenario} fallback={summary} />;
+        })()}
+      </EuiFlexItem>
+      <EuiFlexItem grow={false}>
+        {withReason(
+          <EuiButtonEmpty size="s" color="danger" onClick={onBreak} isDisabled={disabled}>
+            Break
+          </EuiButtonEmpty>
+        )}
+      </EuiFlexItem>
+      <EuiFlexItem grow={false}>
+        {withReason(
+          <EuiButtonEmpty size="s" color="success" onClick={onFix} isDisabled={disabled}>
+            Fix
+          </EuiButtonEmpty>
+        )}
+      </EuiFlexItem>
+    </EuiFlexGroup>
   );
 }

@@ -9,7 +9,9 @@ import {
   EuiFormRow,
   EuiGlobalToastList,
   EuiHealth,
+  EuiHorizontalRule,
   EuiPageTemplate,
+  EuiPanel,
   EuiSelect,
   EuiSpacer,
   EuiText,
@@ -304,9 +306,10 @@ export function App() {
               <p>{scenarioIntro}</p>
             </EuiText>
             <EuiSpacer size="s" />
-            <EuiFlexGroup direction="column" gutterSize="m">
-              {scenarios.map((scenario) => (
-                <EuiFlexItem key={scenario.id}>
+            <EuiPanel hasBorder paddingSize="l">
+              {scenarios.map((scenario, i) => (
+                <div key={scenario.id}>
+                  {i > 0 && <EuiHorizontalRule margin="xs" />}
                   <ScenarioCard
                     scenario={scenario}
                     state={scenarioState(jobs, selected, scenario.id)}
@@ -317,9 +320,9 @@ export function App() {
                     onBreak={() => runScenario(scenario, 'break')}
                     onFix={() => runScenario(scenario, 'fix')}
                   />
-                </EuiFlexItem>
+                </div>
               ))}
-            </EuiFlexGroup>
+            </EuiPanel>
           </>
         )}
 

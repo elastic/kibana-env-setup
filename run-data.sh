@@ -259,11 +259,10 @@ case "$1" in
     }
 
     _synth_find_fleet_container() {
-      docker ps -a --format '{{.ID}} {{.Names}}' 2>/dev/null | while read cid cname; do
-        if [[ "$cname" == *"fleet-server"* || "$cname" == *"fleet_server"* ]]; then
-          echo "$cid"; return
-        fi
-      done
+      # THIS instance's Fleet Server only: fleet-server-<kibanaPort>. $1 = "exited" for a stopped one.
+      local filter=()
+      [[ "$1" == "exited" ]] && filter=(--filter "status=exited")
+      docker ps -a "${filter[@]}" --filter "name=^/?fleet-server-${KIBANA_PORT}$" --format '{{.ID}}' 2>/dev/null | head -1
     }
 
     _synth_find_package_policy() {
@@ -302,12 +301,12 @@ if items: print(items[0]['id'])
           local cid
           cid=$(_synth_find_fleet_container)
           if [[ -z "$cid" ]]; then
-            echo "   ❌ No Fleet Server container found."
+            echo "   ❌ No Fleet Server container for this instance (fleet-server-${KIBANA_PORT}). Run: run-data synthetics"
             return 1
           fi
           echo "   Stopping Fleet Server container $cid..."
           docker stop "$cid"
-          echo "   ✅ Fleet Server stopped. Agent will show DEGRADED/OFFLINE."
+          echo "   ✅ Fleet Server stopped. Fleet marks it and the agent Offline after ~5 min."
           echo "   Restore: run-data synthetics fix fleet-degraded"
           ;;
 
@@ -405,10 +404,9 @@ json.dump(item, sys.stdout)
 
         fleet-degraded)
           echo "🔧  Fix: Fleet Server Degraded"
-          echo "   Starting stopped Fleet Server containers..."
+          echo "   Starting this instance's stopped Fleet Server (fleet-server-${KIBANA_PORT})..."
           local started=0
-          for cid in $(docker ps -a --filter "status=exited" --format '{{.ID}} {{.Names}}' 2>/dev/null \
-                       | grep -i fleet | awk '{print $1}'); do
+          for cid in $(_synth_find_fleet_container exited); do
             docker start "$cid"
             started=$((started + 1))
           done

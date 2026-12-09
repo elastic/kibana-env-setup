@@ -10,6 +10,7 @@ export const SCENARIOS: Scenario[] = [
   {
     id: 'agent-offline',
     title: 'Agent offline',
+    summary: 'Stops the agent container',
     setId: 'synthetics-minimal',
     breaks: 'Stops the Elastic Agent Docker container that runs the private location.',
     youWillSee: [
@@ -27,6 +28,31 @@ export const SCENARIOS: Scenario[] = [
       { label: 'Synthetics monitors', path: '/app/synthetics' },
     ],
     fixes: 'Starts this worktree\'s stopped Elastic Agent container again. The agent is back within about a minute.',
+    requires: ['kibana', 'docker', 'stateful'],
+    caveats: [],
+  },
+  {
+    id: 'fleet-degraded',
+    title: 'Fleet Server down',
+    summary: 'Stops the Fleet Server container',
+    setId: 'synthetics-minimal',
+    breaks: 'Stops this worktree\'s Fleet Server Docker container. Agents can no longer check in or receive changes.',
+    youWillSee: [
+      'In Fleet, the agents show Offline: they check in through Fleet Server, so Fleet stops hearing from them.',
+      'The agent container is still running with its last configuration and sends results straight to Elasticsearch, so the monitors may keep reporting even though Fleet says Offline.',
+      'Changes do not reach the agent: a monitor you add or edit now does not run until Fleet Server is back.',
+    ],
+    visibleAfter: 'about 5 minutes',
+    visibleAfterMinutes: 5,
+    waiting: {
+      break: 'The Fleet Server container is stopped. Fleet has not noticed yet: after a few missed check-ins it shows the agents Offline, even though the agent container keeps running.',
+      fix: 'The Fleet Server container is running again. It and the agent show Online within a minute or two.',
+    },
+    lookAt: [
+      { label: 'Fleet agents', path: '/app/fleet/agents' },
+      { label: 'Synthetics monitors', path: '/app/synthetics' },
+    ],
+    fixes: 'Starts this worktree\'s stopped Fleet Server container again.',
     requires: ['kibana', 'docker', 'stateful'],
     caveats: [],
   },

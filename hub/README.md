@@ -45,7 +45,13 @@ Notes:
 
 ## Failure scenarios (Synthetics)
 
-Break something on purpose to see how Kibana shows it, then fix it. For now there is one: **agent-offline** stops this worktree's Synthetics Elastic Agent (`elastic-agent-<kibana port>`). The container stops at once; Fleet marks the agent Offline after about 5 minutes, and the monitors turn Stale.
+Break something on purpose to see how Kibana shows it, then fix it. Each one only touches this worktree's containers.
+
+- **agent-offline** stops the Synthetics Elastic Agent (`elastic-agent-<kibana port>`). Fleet marks the agent Offline after about 5 minutes, and the monitors turn Stale.
+- **fleet-degraded** stops Fleet Server (`fleet-server-<kibana port>`). Fleet shows the agents Offline because they check in through Fleet Server, but the agent container keeps running its last configuration and sending results; new or changed monitors do not reach it.
+
+How to use them:
+
 
 - On the page: press Break or Fix on the scenario card, and watch the Synthetics panel.
 - In Claude: ask, for example, "break the Synthetics agent", "how are my monitors?" or "fix it" (`break_scenario`, `synthetics_status`, `fix_scenario`).

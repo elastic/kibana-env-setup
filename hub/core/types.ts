@@ -70,6 +70,8 @@ export interface Scenario {
   /** What you should observe afterwards. */
   youWillSee: string[];
   /** How long until it shows up in Kibana. */
+  /** A few words for the page row, for example "Stops the agent container". */
+  summary: string;
   visibleAfter: string;
   /** Minutes until Break shows in Kibana; the page counts down to it. */
   visibleAfterMinutes: number;
