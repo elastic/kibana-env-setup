@@ -16,6 +16,10 @@ import type { WorktreeConfig } from './types.ts';
 
 /** The tools the agent gets. list_jobs and setup_agent_builder are left out on purpose. */
 export const AGENT_TOOLS = [
+  'synthetics_status',
+  'list_scenarios',
+  'break_scenario',
+  'fix_scenario',
   'recommend',
   'list_sets',
   'list_worktrees',

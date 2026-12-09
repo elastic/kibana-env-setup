@@ -310,6 +310,8 @@ export function App() {
                   <ScenarioCard
                     scenario={scenario}
                     state={scenarioState(jobs, selected, scenario.id)}
+                    jobs={jobs}
+                    worktree={selected}
                     kibanaUrl={current?.kibanaUp ? current.kibanaUrl : undefined}
                     disabledReason={disabledReason}
                     onBreak={() => runScenario(scenario, 'break')}

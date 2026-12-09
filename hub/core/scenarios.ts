@@ -17,6 +17,11 @@ export const SCENARIOS: Scenario[] = [
       'In Synthetics, the monitors turn Stale (or Down) because no new results arrive.',
     ],
     visibleAfter: 'about 5 minutes',
+    visibleAfterMinutes: 5,
+    waiting: {
+      break: 'The agent container is stopped. Fleet has not noticed yet: it marks the agent Offline after a few missed check-ins, then the monitors turn Stale.',
+      fix: 'The agent container is running again. Fleet shows it Online within about a minute; each monitor leaves Stale after its next run.',
+    },
     lookAt: [
       { label: 'Fleet agents', path: '/app/fleet/agents' },
       { label: 'Synthetics monitors', path: '/app/synthetics' },
@@ -71,6 +76,41 @@ export type ScenarioState = 'ok' | 'broken' | 'working';
  * means working; otherwise the last job that finished successfully decides. The hub forgets this
  * when it restarts (the real state is in Docker and Fleet), so Fix is always offered.
  */
+export interface ScenarioProgress {
+  action: 'break' | 'fix';
+  message: string;
+  /** When the last Break or Fix finished. */
+  since: string;
+  /** When Kibana should show it (Break only). */
+  expectedBy?: string;
+}
+
+/**
+ * While Kibana catches up after a Break or Fix, what to tell the developer. Undefined once the
+ * waiting window is over (Break: visibleAfterMinutes; Fix: the same, enough for the next runs).
+ */
+export function scenarioProgress(
+  jobs: Array<Pick<Job, 'worktree' | 'status' | 'scenario' | 'endedAt'>>,
+  worktree: string,
+  scenario: Scenario,
+  now = Date.now()
+): ScenarioProgress | undefined {
+  const last = jobs
+    .filter((j) => j.worktree === worktree && j.scenario?.id === scenario.id && j.status === 'succeeded' && j.endedAt)
+    .at(-1);
+  if (!last?.scenario || !last.endedAt) return undefined;
+  const ended = Date.parse(last.endedAt);
+  const window = scenario.visibleAfterMinutes * 60_000;
+  if (now - ended > window) return undefined;
+  const action = last.scenario.action;
+  return {
+    action,
+    message: scenario.waiting[action],
+    since: last.endedAt,
+    ...(action === 'break' ? { expectedBy: new Date(ended + window).toISOString() } : {}),
+  };
+}
+
 export function scenarioState(
   jobs: Array<Pick<Job, 'worktree' | 'status' | 'scenario'>>,
   worktree: string,

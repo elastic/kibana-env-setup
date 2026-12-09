@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Runner } from '../core/runner.ts';
 import type { CommandFor } from '../core/runner.ts';
-import { SCENARIOS, getScenario, scenarioAsSet, scenarioState } from '../core/scenarios.ts';
+import { SCENARIOS, getScenario, scenarioAsSet, scenarioProgress, scenarioState } from '../core/scenarios.ts';
 import type { Job } from '../core/types.ts';
 import { startHub } from '../server/app.ts';
 import { createService } from '../server/service.ts';
@@ -145,4 +145,24 @@ test('web API: list, break and fix, with the write header required', async () =>
   } finally {
     await hub.close();
   }
+});
+
+test('scenarioProgress: a countdown after Break, a recovery note after Fix, nothing once Kibana caught up', () => {
+  const s = getScenario('agent-offline');
+  const t0 = Date.parse('2026-12-10T10:00:00Z');
+  const done = (action: 'break' | 'fix', at: number) => ({
+    worktree: 'a',
+    status: 'succeeded' as const,
+    scenario: { id: s.id, action },
+    endedAt: new Date(at).toISOString(),
+  });
+  const afterBreak = scenarioProgress([done('break', t0)], 'a', s, t0 + 2 * 60_000);
+  assert.equal(afterBreak?.action, 'break');
+  assert.equal(afterBreak?.expectedBy, '2026-12-10T10:05:00.000Z');
+  assert.match(afterBreak!.message, /Fleet has not noticed yet/);
+  assert.equal(scenarioProgress([done('break', t0)], 'a', s, t0 + 6 * 60_000), undefined);
+  const afterFix = scenarioProgress([done('break', t0), done('fix', t0 + 60_000)], 'a', s, t0 + 2 * 60_000);
+  assert.equal(afterFix?.action, 'fix');
+  assert.equal(afterFix?.expectedBy, undefined);
+  assert.equal(scenarioProgress([done('break', t0)], 'b', s, t0), undefined);
 });

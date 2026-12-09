@@ -71,6 +71,10 @@ export interface Scenario {
   youWillSee: string[];
   /** How long until it shows up in Kibana. */
   visibleAfter: string;
+  /** Minutes until Break shows in Kibana; the page counts down to it. */
+  visibleAfterMinutes: number;
+  /** What the page says while waiting after Break and after Fix. */
+  waiting: { break: string; fix: string };
   /** Pages worth opening. Paths are relative to the Kibana URL. */
   lookAt: Array<{ label: string; path: string }>;
   /** What Fix does, in plain words. */

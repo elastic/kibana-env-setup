@@ -43,10 +43,13 @@ test('exposes the expected tools', async () => {
   assert.deepEqual(
     tools.map((t) => t.name).sort(),
     [
+      'break_scenario',
       'check_prerequisites',
       'cleanup_resources',
+      'fix_scenario',
       'get_job',
       'list_jobs',
+      'list_scenarios',
       'list_sets',
       'list_worktrees',
       'recommend',
@@ -55,6 +58,7 @@ test('exposes the expected tools', async () => {
       'run_set',
       'setup_agent_builder',
       'stop_job',
+      'synthetics_status',
       'verify_set',
     ]
   );

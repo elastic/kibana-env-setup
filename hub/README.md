@@ -43,6 +43,14 @@ Notes:
 - **The first `synthetics-minimal` run takes several minutes.** It pulls Elastic Agent Docker images, and nothing shows up in Docker Desktop until the pulls finish. Old Agent images pile up (several GB each); `docker image prune -a` frees the space.
 - Sets that keep ingesting run until you stop their job. Data already ingested stays in Elasticsearch.
 
+## Failure scenarios (Synthetics)
+
+Break something on purpose to see how Kibana shows it, then fix it. For now there is one: **agent-offline** stops this worktree's Synthetics Elastic Agent (`elastic-agent-<kibana port>`). The container stops at once; Fleet marks the agent Offline after about 5 minutes, and the monitors turn Stale.
+
+- On the page: press Break or Fix on the scenario card, and watch the Synthetics panel.
+- In Claude: ask, for example, "break the Synthetics agent", "how are my monitors?" or "fix it" (`break_scenario`, `synthetics_status`, `fix_scenario`).
+- In Kibana's Agent Builder: the same questions work once you press the setup button again (it imports the new tools). Turn on "Require user confirmation" for `break_scenario` if you want Kibana to ask first.
+
 ## Chat with the hub inside Kibana (Agent Builder)
 
 With Kibana running, press **Set up Agent Builder in `<worktree>`** on the hub page. It creates:

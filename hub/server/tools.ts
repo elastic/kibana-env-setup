@@ -10,7 +10,8 @@ export type { HubDeps } from './service.ts';
 export const SERVER_INSTRUCTIONS = `${HUB_NAME} gives Kibana developers ready-made test data ("starter sets") in their local Kibana worktrees.
 Every tool result has a "nextSteps" list. After each call, pass those suggestions on to the developer briefly, in plain words, so they always know what they can do next. Many users are new to Kibana Observability and do not know what to ask.
 Re-running a set is safe: the SLOs and rules it created earlier are reused, never duplicated. Do not create SLOs or rules for a set yourself; the hub does it.
-To check how the hub's SLOs and rules are doing, call resources_status; never guess their state.
+To check how the hub's SLOs and rules are doing, call resources_status; never guess their state. For Synthetics monitors and private locations, call synthetics_status.
+Failure scenarios (list_scenarios, break_scenario, fix_scenario) break things on purpose for testing; only break something when the developer asks.
 For a clean start of a set: stop its jobs, call cleanup_resources, call reset_data, then run_set again. Explain this order when the developer asks for a fresh start.
 The hub also has a web page at http://localhost:7801/ that shows the same sets, jobs and SLO status. Mention it if the developer prefers clicking.`;
 
@@ -234,6 +235,52 @@ export function createHubServer(service: HubService, options: HubServerOptions =
       inputSchema: { worktree: worktreeArg },
     },
     async ({ worktree }) => safely(() => service.setupAgentBuilder(wt(worktree)))
+  );
+
+  server.registerTool(
+    'synthetics_status',
+    {
+      title: 'Synthetics status',
+      description:
+        'Reads the Synthetics monitors in a worktree and, per private location, how many monitors it runs (up, down, pending, stale, disabled) and whether its Elastic Agent is online. Counts match Kibana\'s Synthetics page. Use it whenever the developer asks how their monitors or private locations are doing, or after break_scenario / fix_scenario to see the effect. Never guess monitor or agent state.',
+      inputSchema: { worktree: worktreeArg },
+    },
+    async ({ worktree }) => safely(() => service.syntheticsStatus(wt(worktree)))
+  );
+
+  const scenarioIdArg = z.string().describe('Scenario id from list_scenarios, for example "agent-offline".');
+
+  server.registerTool(
+    'list_scenarios',
+    {
+      title: 'List failure scenarios',
+      description:
+        'Lists the Synthetics failure scenarios the hub can cause on purpose, to test how Kibana shows a problem: what breaks, what the developer will see and where, how long it takes to show, and what fix does.',
+      inputSchema: {},
+    },
+    async () => safely(() => service.listScenarios())
+  );
+
+  server.registerTool(
+    'break_scenario',
+    {
+      title: 'Break on purpose (failure scenario)',
+      description:
+        'Causes a failure scenario in a worktree, for example "agent-offline" stops this worktree\'s Synthetics Elastic Agent. Only call it when the developer asked for it. Returns a job; tell the developer what they will see, where and after how long ("visibleAfter"), and that fix_scenario undoes it. Refuses while the same scenario is already running.',
+      inputSchema: { scenarioId: scenarioIdArg, worktree: worktreeArg },
+    },
+    async ({ scenarioId, worktree }) => safely(() => service.breakScenario(scenarioId, wt(worktree)))
+  );
+
+  server.registerTool(
+    'fix_scenario',
+    {
+      title: 'Fix a failure scenario',
+      description:
+        'Undoes a failure scenario in a worktree, for example "agent-offline" starts this worktree\'s stopped agent again. Returns a job. Afterwards call synthetics_status to confirm it recovered; monitors leave "stale" only after their next run.',
+      inputSchema: { scenarioId: scenarioIdArg, worktree: worktreeArg },
+    },
+    async ({ scenarioId, worktree }) => safely(() => service.fixScenario(scenarioId, wt(worktree)))
   );
 
   server.registerTool(

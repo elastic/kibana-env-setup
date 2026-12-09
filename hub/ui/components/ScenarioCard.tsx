@@ -1,7 +1,37 @@
 import { EuiAccordion, EuiBadge, EuiButton, EuiCallOut, EuiFlexGroup, EuiFlexItem, EuiPanel, EuiSpacer, EuiText, EuiTitle, EuiToolTip } from '@elastic/eui';
-import type { ReactElement } from 'react';
-import type { ScenarioState } from '../../core/scenarios.ts';
-import type { Scenario } from '../api.ts';
+import { useEffect, useState, type ReactElement } from 'react';
+import { scenarioProgress, type ScenarioState } from '../../core/scenarios.ts';
+import type { JobView, Scenario } from '../api.ts';
+
+const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+/** "Kibana should show it around 10:07 (in about 3 min)" while waiting; re-renders every 15 s. */
+function Waiting({ jobs, worktree, scenario }: { jobs: JobView[]; worktree: string; scenario: Scenario }) {
+  const [now, setNow] = useState(Date.now());
+  const progress = scenarioProgress(jobs, worktree, scenario, now);
+  useEffect(() => {
+    if (!progress) return;
+    const timer = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, [Boolean(progress)]);
+  if (!progress) return null;
+
+  const minutesLeft = progress.expectedBy ? Math.max(0, Math.ceil((Date.parse(progress.expectedBy) - now) / 60_000)) : 0;
+  const title =
+    progress.action === 'break'
+      ? `Broken at ${time(progress.since)}. Kibana should show it around ${time(progress.expectedBy!)}${minutesLeft > 0 ? ` (in about ${minutesLeft} min)` : ''}.`
+      : `Fixed at ${time(progress.since)}. Recovering…`;
+  return (
+    <>
+      <EuiSpacer size="s" />
+      <EuiCallOut size="s" color={progress.action === 'break' ? 'warning' : 'success'} iconType="clock" title={title}>
+        <EuiText size="s">
+          <p>{progress.message}</p>
+        </EuiText>
+      </EuiCallOut>
+    </>
+  );
+}
 
 const STATE: Record<ScenarioState, { color: string; label: string }> = {
   ok: { color: 'hollow', label: 'Not broken' },
@@ -13,6 +43,8 @@ const STATE: Record<ScenarioState, { color: string; label: string }> = {
 export function ScenarioCard({
   scenario,
   state,
+  jobs,
+  worktree,
   kibanaUrl,
   disabledReason,
   onBreak,
@@ -20,6 +52,8 @@ export function ScenarioCard({
 }: {
   scenario: Scenario;
   state: ScenarioState;
+  jobs: JobView[];
+  worktree: string;
   kibanaUrl?: string;
   disabledReason?: string;
   onBreak: () => void;
@@ -89,6 +123,7 @@ export function ScenarioCard({
           </EuiCallOut>
         </>
       ) : null}
+      {state !== 'working' && <Waiting jobs={jobs} worktree={worktree} scenario={scenario} />}
       <EuiSpacer size="s" />
       <EuiFlexGroup gutterSize="s" responsive={false}>
         <EuiFlexItem grow={false}>
