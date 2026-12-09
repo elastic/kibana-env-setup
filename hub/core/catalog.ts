@@ -171,7 +171,8 @@ export const CATALOG: StarterSet[] = [
     requires: ['kibana', 'docker', 'stateful'],
     steps: [
       {
-        description: 'Create a private location with Fleet Server and an enrolled Agent',
+        description:
+          'Create a private location with Fleet Server and an enrolled Agent (the first run pulls Docker images and can take several minutes)',
         args: ['synthetics'],
         longRunning: false,
       },

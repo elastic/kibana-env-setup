@@ -196,7 +196,12 @@ export function startHub(deps: HubDeps, port = 7801): Promise<StartedHub> {
         port: actual,
         close: async () => {
           for (const transport of transports.values()) await transport.close();
-          await new Promise<void>((done) => server.close(() => done()));
+          // server.close() waits for every open connection. Browsers keep connections alive, so
+          // without closeAllConnections() the hub could take minutes to stop.
+          await new Promise<void>((done) => {
+            server.close(() => done());
+            server.closeAllConnections();
+          });
         },
       });
     });
