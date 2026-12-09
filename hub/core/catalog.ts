@@ -48,14 +48,8 @@ const fakeStack = (mode: 'good' | 'bad'): string[] => [
 
 const SYNTHETICS_SCENARIOS = [
   'agent-offline',
-  'revision-mismatch',
-  'zero-data',
   'fleet-degraded',
-  'orphaned-data',
   'policy-disabled',
-  'orphaned-policy',
-  'agent-unenrolled',
-  'service-disabled',
 ];
 
 export const CATALOG: StarterSet[] = [

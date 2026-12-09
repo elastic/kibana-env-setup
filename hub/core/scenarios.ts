@@ -3,7 +3,7 @@ import type { Job, Scenario, StarterSet } from './types.ts';
 /**
  * Failure scenarios, added one at a time: each is described from what run-data.sh really does
  * and tried on a real Kibana before the next one goes in. `run-data synthetics break all`
- * (chaos mode) is left in the terminal on purpose: nine overlapping failures teach nothing.
+ * (chaos mode) is left in the terminal on purpose: overlapping failures teach nothing.
  * No Node imports here: the web page bundles this file.
  */
 export const SCENARIOS: Scenario[] = [
