@@ -39,6 +39,7 @@ Notes:
 
 - `slo-healthy` and `slo-burning` write to the same indices. Each SLO only counts its own events, so both work side by side. Resetting the data of one deletes the data of both. The hub tells you before it does.
 - The SLOs and rules a set creates are tagged `data-hub`. Re-running a set reuses them. Cleanup only removes objects with that tag; anything you made by hand stays.
+- **Re-running `synthetics-minimal` is safe.** It reuses the private location that has your monitors: if its agent is online it changes nothing, otherwise it enrolls a fresh agent into that location. (Older versions of `run-data.sh` created a new location on every run and left the monitors behind on the old one, with no agent. The hub's Synthetics panel spots that and says what to do.)
 - **The first `synthetics-minimal` run takes several minutes.** It pulls Elastic Agent Docker images, and nothing shows up in Docker Desktop until the pulls finish. Old Agent images pile up (several GB each); `docker image prune -a` frees the space.
 - Sets that keep ingesting run until you stop their job. Data already ingested stays in Elasticsearch.
 

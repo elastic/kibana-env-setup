@@ -159,6 +159,20 @@ test('an offline Fleet Server record next to an online one is a leftover, not a 
   assert.match(steps, /Everything looks healthy/);
 });
 
+test('an unhealthy Fleet Server is reported even while an old record still says online', async () => {
+  // Right after a re-run: the new Fleet Server is unhealthy, the replaced one has not timed out yet.
+  const { request } = fakeKibana({
+    agents: {
+      items: [
+        agent('synth-agent', 'online'),
+        agent('eabd92d03d20', 'online', 'fleet-server-policy'),
+        agent('fc23d5ab3f23', 'unhealthy', 'fleet-server-policy'),
+      ],
+    },
+  });
+  assert.match(afterSyntheticsStatus(await syntheticsStatus(CONFIG, { request })).join(' '), /Agent fc23d5ab3f23 is unhealthy/);
+});
+
 test('long generated location names are shortened to their first id block', () => {
   assert.equal(shortLocationLabel('Default location 6bf26753-22e9-4a43-ac79-ebaf4219a943'), 'Default location 6bf26753');
   assert.equal(shortLocationLabel('Local agent'), 'Local agent');

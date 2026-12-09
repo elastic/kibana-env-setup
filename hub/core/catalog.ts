@@ -172,7 +172,7 @@ export const CATALOG: StarterSet[] = [
     steps: [
       {
         description:
-          'Create a private location with Fleet Server and an enrolled Agent (the first run pulls Docker images and can take several minutes)',
+          'Set up a private location with Fleet Server and an enrolled Agent. A re-run reuses the location with your monitors and only repairs the agent if needed (the first run pulls Docker images and can take several minutes)',
         args: ['synthetics'],
         longRunning: false,
       },

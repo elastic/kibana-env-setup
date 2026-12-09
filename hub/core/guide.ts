@@ -182,8 +182,11 @@ export function afterSyntheticsStatus(status: SyntheticsStatus): string[] {
   // and Fleet keeps the old agents' records as Offline, so an offline agent with an online
   // neighbour in the same location or policy is a record of a container that no longer exists.
   const deadLabels = new Set(dead.map((l) => l.label));
+  // Only an *offline* record can be a leftover; an unhealthy agent is a live one with a problem.
   const hasOnlineNeighbour = (agent: SyntheticsStatus['agents'][number]) =>
-    agent.location !== null && status.agents.some((o) => o !== agent && o.location === agent.location && o.status === 'online');
+    agent.status === 'offline' &&
+    agent.location !== null &&
+    status.agents.some((o) => o !== agent && o.location === agent.location && o.status === 'online');
   for (const agent of status.agents.filter(
     (a) => a.status !== 'online' && !(a.location && deadLabels.has(a.location)) && !hasOnlineNeighbour(a)
   )) {

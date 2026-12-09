@@ -1277,6 +1277,62 @@ try:
     d=json.load(sys.stdin); print(eval(sys.argv[1]))
 except Exception:
     print("")'
+
+        # Re-runs reuse the private location an earlier run made, instead of creating another one.
+        # Creating a new policy + location every time (and moving the only agent there) left the
+        # monitors on the old location with an agent that no longer exists: they silently stopped
+        # running. Pick the script-made location ("Default location …") with the most monitors
+        # (tie: the one with an online agent). Prints: id, policy id, label, online agents, monitors.
+        local pick_py='import json, os, ssl, base64, urllib.request
+base = os.environ["KB"]
+auth = base64.b64encode(os.environ["AU"].encode()).decode()
+ctx = ssl._create_unverified_context()
+def get(path):
+    req = urllib.request.Request(base + path, headers={"Authorization": "Basic " + auth, "kbn-xsrf": "true", "elastic-api-version": "2023-10-31"})
+    with urllib.request.urlopen(req, timeout=30, context=ctx) as f:
+        return json.load(f)
+try:
+    locs = get("/api/synthetics/private_locations")
+    locs = locs if isinstance(locs, list) else locs.get("items", [])
+    locs = [l for l in locs if str(l.get("label", "")).startswith("Default location ") and l.get("agentPolicyId") and not l.get("isInvalid")]
+    if locs:
+        mons = get("/api/synthetics/monitors?perPage=500").get("monitors", [])
+        agents = get("/api/fleet/agents?perPage=500&showInactive=false").get("items", [])
+        def score(l):
+            m = sum(1 for x in mons for y in x.get("locations", []) if y.get("id") == l["id"])
+            on = sum(1 for a in agents if a.get("policy_id") == l["agentPolicyId"] and a.get("status") == "online")
+            return (m, on)
+        best = max(locs, key=score)
+        m, on = score(best)
+        print("\t".join([best["id"], best["agentPolicyId"], best["label"], str(on), str(m)]))
+except Exception:
+    pass'
+        local pick reuse=false pick_online=0 pick_monitors=0
+        pick=$(KB="$KIBANA_URL" AU="$AUTH" python3 -c "$pick_py" 2>/dev/null)
+        if [[ -n "$pick" ]]; then
+          IFS=$'\t' read -r loc_id pol_id pl_label pick_online pick_monitors <<< "$pick"
+          reuse=true
+        fi
+        _rd_running() { [[ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" == "true" ]]; }
+        if [[ "$reuse" == true && "$pick_online" -gt 0 ]] && _rd_running "$ag_name" && { [[ "$fs_reuse" == true ]] || _rd_running "$fs_name"; }; then
+          echo "✓ Already set up: ${pl_label} has ${pick_monitors} monitor(s) and an online agent (${ag_name}). Nothing changed."
+          echo "  To start over: run-data synthetics reset, then run-data synthetics."
+          return 0
+        fi
+        if [[ "$reuse" == true ]]; then
+          tok_resp=$(curl -s "$KIBANA_URL/api/fleet/enrollment_api_keys?kuery=policy_id:${pol_id}" \
+            -H "kbn-xsrf: true" -u "$AUTH" --max-time 30)
+          tok=$(echo "$tok_resp" | python3 -c "$jq_py" "d['list'][0]['api_key']")
+          if [[ -n "$tok" ]]; then
+            echo "↻ Reusing private location ${pl_label} (${pick_monitors} monitor(s)): enrolling a fresh agent into its policy ${pol_id}"
+          else
+            echo "⚠  No enrollment token for the policy of ${pl_label}; creating a new private location instead."
+            reuse=false
+            pl_label="Default location $(uuidgen | tr 'A-Z' 'a-z')"
+          fi
+        fi
+
+        if [[ "$reuse" != true ]]; then
         # Agent policy + private location + enrollment token (same API calls as the Kibana script)
         pol_resp=$(curl -s -X POST "$KIBANA_URL/api/fleet/agent_policies" -H "kbn-xsrf: true" \
           -H "content-type: application/json" -u "$AUTH" --max-time 30 \
@@ -1299,6 +1355,7 @@ except Exception:
             echo "✓ Private location: ${pl_label} (${loc_id}) — agent policy ${pol_id}"
           fi
         fi
+        fi  # reuse != true
         if [[ $exit_code -eq 0 ]]; then
           local agent_img_ver="$agent_ver"
           [[ -z "$agent_img_ver" ]] && agent_img_ver="$(curl -s --max-time 10 -u "$AUTH" "$KIBANA_BASE/api/status" \
@@ -1363,13 +1420,16 @@ except Exception:
           echo "Verifying synthetics agent health (up to 90s)…"
           local agent_status="" ag_try
           for ag_try in {1..30}; do
+            # Only this location's policy: old runs leave offline agent records behind, and the
+            # first non-Fleet-Server agent in the list could be one of those.
             agent_status=$(curl -s --max-time 5 "$KIBANA_URL/api/fleet/agents?perPage=100" \
-              -H "kbn-xsrf: true" -u "$AUTH" 2>/dev/null | python3 -c "
-import sys, json
+              -H "kbn-xsrf: true" -u "$AUTH" 2>/dev/null | POL="${pol_id}" python3 -c "
+import sys, json, os
 try:
     items = json.load(sys.stdin).get('items', [])
-    s = [a.get('status') for a in items if a.get('policy_id') != 'fleet-server-policy']
-    print(s[0] if s else 'none')
+    pol = os.environ.get('POL', '')
+    s = [a.get('status') for a in items if a.get('policy_id') != 'fleet-server-policy' and (not pol or a.get('policy_id') == pol)]
+    print('online' if 'online' in s else (s[0] if s else 'none'))
 except Exception:
     print('none')
 " 2>/dev/null)

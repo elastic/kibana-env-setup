@@ -46,7 +46,11 @@ function headline(status: SyntheticsView): { color: string; text: string } {
   const needsAttention = status.agents.some(
     (a) =>
       a.status !== 'online' &&
-      !(a.location !== null && status.agents.some((o) => o !== a && o.location === a.location && o.status === 'online'))
+      !(
+        a.status === 'offline' &&
+        a.location !== null &&
+        status.agents.some((o) => o !== a && o.location === a.location && o.status === 'online')
+      )
   );
   if (needsAttention) {
     return { color: 'warning', text: `${total} monitors (${summary(status.counts)}). An agent needs attention.` };
@@ -57,9 +61,8 @@ function headline(status: SyntheticsView): { color: string; text: string } {
 function agentCell(l: LocationInfo) {
   if (l.agentsOnline === null) return '–';
   if (l.agentsTotal === 0) return <EuiHealth color="subdued">no agent</EuiHealth>;
-  if (l.agentsOnline > 0) {
-    return <EuiHealth color="success">{l.agentsTotal === 1 ? 'online' : `${l.agentsOnline} of ${l.agentsTotal} online`}</EuiHealth>;
-  }
+  // Offline records next to an online agent are leftovers of replaced containers: not worth showing.
+  if (l.agentsOnline > 0) return <EuiHealth color="success">online</EuiHealth>;
   const since = l.lastCheckin ? ` since ${new Date(l.lastCheckin).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '';
   return <EuiHealth color={l.monitors > 0 ? 'danger' : 'subdued'}>offline{since}</EuiHealth>;
 }
