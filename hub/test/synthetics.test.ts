@@ -223,7 +223,7 @@ test('next steps: nothing yet, healthy, and an offline agent', async () => {
   });
   const steps = afterSyntheticsStatus(offline).join(' ');
   assert.match(steps, /"Local agent" has 4 monitors but no online agent/);
-  assert.match(steps, /If you broke it on purpose, press Fix/);
+  assert.match(steps, /If you broke it on purpose, fix the agent-offline scenario/);
   assert.doesNotMatch(steps, /Everything looks healthy/);
 
   // An offline agent that belongs to no private location still gets its own line.
