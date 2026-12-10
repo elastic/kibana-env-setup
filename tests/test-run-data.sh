@@ -176,21 +176,21 @@ describe "synthetics preflight guards (regression: stale agent image / missing f
 # These guard the failure modes we hit: exit 143 (no fleet-server-policy) and
 # "seccomp policy already registered" (stale cached agent image).
 it "pulls BOTH agent images (Fleet Server + synthetics agent)"
-  assert_file_contains "$_SELF_DIR/../run-data.sh" "for img in elastic-agent elastic-agent-complete"
+  assert_file_contains "$_SELF_DIR/../scripts/run-data.sh" "for img in elastic-agent elastic-agent-complete"
 
 it "calls /api/fleet/setup for local and remote"
-  assert_file_contains "$_SELF_DIR/../run-data.sh" '/api/fleet/setup'
+  assert_file_contains "$_SELF_DIR/../scripts/run-data.sh" '/api/fleet/setup'
 
 it "verifies synthetics agent health after enrollment"
-  assert_file_contains "$_SELF_DIR/../run-data.sh" "Verifying synthetics agent health"
+  assert_file_contains "$_SELF_DIR/../scripts/run-data.sh" "Verifying synthetics agent health"
 
 describe "--space support (regression: Fleet Server must not get a /s/<space> URL, default agent must survive)"
 
 it "Fleet Server container gets the host-only Kibana URL"
-  assert_file_contains "$_SELF_DIR/../run-data.sh" 'd_kibana="${KIBANA_BASE/localhost/host.docker.internal}"'
+  assert_file_contains "$_SELF_DIR/../scripts/run-data.sh" 'd_kibana="${KIBANA_BASE/localhost/host.docker.internal}"'
 
 it "per-space agent keeps the -<port> suffix so reset/kill clean it up"
-  assert_file_contains "$_SELF_DIR/../run-data.sh" 'ag_name="elastic-agent-${SPACE}-${KIBANA_PORT}"'
+  assert_file_contains "$_SELF_DIR/../scripts/run-data.sh" 'ag_name="elastic-agent-${SPACE}-${KIBANA_PORT}"'
 
 # ── Print results ─────────────────────────────────────────
 print_summary

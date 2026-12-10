@@ -11,7 +11,7 @@ export interface Command {
 
 export type CommandFor = (step: SetStep, config: WorktreeConfig) => Command;
 
-const RUN_DATA = Path.resolve(import.meta.dirname, '..', '..', 'run-data.sh');
+const RUN_DATA = Path.resolve(import.meta.dirname, '..', '..', 'scripts', 'run-data.sh');
 
 /**
  * `npm start` exports npm_config_* (and other npm_*) variables to the hub. If they

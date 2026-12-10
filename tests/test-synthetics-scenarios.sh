@@ -10,7 +10,7 @@
 _SELF_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")")" && pwd)"
 source "$_SELF_DIR/test-helpers.sh"
 
-SCRIPT="$PROJECT_DIR/run-data.sh"
+SCRIPT="$PROJECT_DIR/scripts/run-data.sh"
 
 # ── Mock setup ────────────────────────────────────────────
 # Create a fake Kibana repo directory so run-data.sh guards pass

@@ -60,9 +60,11 @@ KIBANA_MAIN_DIR="${KIBANA_MAIN_DIR:-$DEV_ROOT/kibana}"
 WORKTREE_BASE="${WORKTREE_BASE:-$DEV_ROOT/worktrees}"
 ES_DATA_BASE="${ES_DATA_BASE:-$DEV_ROOT/es_data}"
 STATE_FILE="${STATE_FILE:-$HOME/.kibana-dev-state}"
-# The helper scripts live next to this one. ${0:A:h} is this script's real folder, also when
-# it is started through a symlink, so nothing has to be installed or linked into ~/bin.
-KBN_START="${KBN_START:-${0:A:h}/kbn-start.sh}"
+# Helper scripts live in scripts/ (the copy published by sync-skill.sh keeps them next to this file).
+# ${0:A:h} is this script's real folder, also when it is started through a symlink.
+SCRIPTS_DIR="${0:A:h}/scripts"
+[[ -d "$SCRIPTS_DIR" ]] || SCRIPTS_DIR="${0:A:h}"
+KBN_START="${KBN_START:-$SCRIPTS_DIR/kbn-start.sh}"
 REMOTE_ES_CONFIG="${REMOTE_ES_CONFIG:-$HOME/.kibana-remote-es.yml}"
 OBLT_CLUSTER_NAME="${OBLT_CLUSTER_NAME:-}"
 # Use `edge-oblt` (not `edge-lite-oblt`) as the CCS remote: edge-oblt ships with
@@ -78,8 +80,8 @@ CONFIG_DIR="${0:A:h}/config"
 TEMPLATE="$CONFIG_DIR/kibana.dev.yml.template"
 REMOTE_ES_EXAMPLE="$CONFIG_DIR/kibana-remote-es.yml.example"
 CONF_EXAMPLE="$CONFIG_DIR/kibana-dev.conf.example"
-RUN_CHECKS="${0:A:h}/run-checks.sh"
-RUN_DATA="${0:A:h}/run-data.sh"
+RUN_CHECKS="$SCRIPTS_DIR/run-checks.sh"
+RUN_DATA="$SCRIPTS_DIR/run-data.sh"
 
 # kibana-main — permanent, never changes
 MAIN_KIBANA_PORT="${MAIN_KIBANA_PORT:-5602}"

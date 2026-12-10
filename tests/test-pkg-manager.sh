@@ -34,6 +34,6 @@ it "returns yarn for a yarn-based worktree"
   assert_eq "yarn" "$(detect_pkg_manager "$wt")"
 
 it "kbn-start.sh uses the same detection pattern as dev-start.sh"
-  assert_file_contains "$PROJECT_DIR/kbn-start.sh" '"packageManager" \*: \*"pnpm@'
+  assert_file_contains "$PROJECT_DIR/scripts/kbn-start.sh" '"packageManager" \*: \*"pnpm@'
 
 print_summary

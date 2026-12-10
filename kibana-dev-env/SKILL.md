@@ -93,9 +93,9 @@ read `config/kibana.dev.yml` for the correct port, then use it for all API calls
 
 ```
 dev-start.sh (CLI router)
-  ├── kbn-start.sh    (bootstrap ES + Kibana in tmux panes)
-  ├── run-checks.sh   (scoped lint / typecheck / jest)
-  └── run-data.sh     (SLO + synthetics data ingestion + failure scenarios + full reset)
+  ├── scripts/kbn-start.sh    (bootstrap ES + Kibana in tmux panes)
+  ├── scripts/run-checks.sh   (scoped lint / typecheck / jest)
+  └── scripts/run-data.sh     (SLO + synthetics data ingestion + failure scenarios + full reset)
 ```
 
 All scripts share config from `~/.kibana-dev.conf` (paths, ports, cluster name)
@@ -250,15 +250,15 @@ directory from `~/.kibana-dev.conf` (KIBANA_MAIN_DIR or WORKTREE_BASE) — don't
 the developer to navigate there manually.
 
 ```bash
-<env-setup-dir>/run-data.sh slo                            # Ingest SLO fake_stack data via data_forge.js
-<env-setup-dir>/run-data.sh apm [scenario]                 # Live APM data via synthtrace (default: simple_trace)
-<env-setup-dir>/run-data.sh synthetics                     # Create synthetics private location (Fleet Server + Agent)
-<env-setup-dir>/run-data.sh synthetics --space <id>        # Same, in another Kibana space (created if missing; extra agent elastic-agent-<id>-<port>, reuses the Fleet Server)
-<env-setup-dir>/run-data.sh synthetics monitors --space <id>  # Create monitors in that space (also: --minimal, --allow-unenrolled)
-<env-setup-dir>/run-data.sh synthetics break <scenario>    # Trigger a Synthetics failure scenario
-<env-setup-dir>/run-data.sh synthetics fix <scenario>      # Restore from a failure scenario
-<env-setup-dir>/run-data.sh synthetics reset               # Wipe all Fleet + Synthetics state (monitors, locations, agents, agent records, policies, .fleet-* indices, API key, orphaned data)
-<env-setup-dir>/run-data.sh synthetics heartbeat <cmd>     # k8s autodiscovery heartbeat monitors (up/deploy/annotate/verify/clear/status/reset)
+<env-setup-dir>/scripts/run-data.sh slo                            # Ingest SLO fake_stack data via data_forge.js
+<env-setup-dir>/scripts/run-data.sh apm [scenario]                 # Live APM data via synthtrace (default: simple_trace)
+<env-setup-dir>/scripts/run-data.sh synthetics                     # Create synthetics private location (Fleet Server + Agent)
+<env-setup-dir>/scripts/run-data.sh synthetics --space <id>        # Same, in another Kibana space (created if missing; extra agent elastic-agent-<id>-<port>, reuses the Fleet Server)
+<env-setup-dir>/scripts/run-data.sh synthetics monitors --space <id>  # Create monitors in that space (also: --minimal, --allow-unenrolled)
+<env-setup-dir>/scripts/run-data.sh synthetics break <scenario>    # Trigger a Synthetics failure scenario
+<env-setup-dir>/scripts/run-data.sh synthetics fix <scenario>      # Restore from a failure scenario
+<env-setup-dir>/scripts/run-data.sh synthetics reset               # Wipe all Fleet + Synthetics state (monitors, locations, agents, agent records, policies, .fleet-* indices, API key, orphaned data)
+<env-setup-dir>/scripts/run-data.sh synthetics heartbeat <cmd>     # k8s autodiscovery heartbeat monitors (up/deploy/annotate/verify/clear/status/reset)
 ```
 
 `run-data.sh` reads ES host and credentials from `config/kibana.dev.yml`,
@@ -268,7 +268,7 @@ waits for Kibana readiness via `/api/status`, and uses the `elastic` superuser
 **Synthetics private location:** Uses the Kibana `synthetics_private_location.js` script which
 starts Fleet Server, enrolls an agent, and creates the private location. Credentials are passed
 via `--kibana-password` so it works with both local and remote ES. Before launching it,
-`<env-setup-dir>/run-data.sh synthetics` checks the Docker daemon, warns about stale Fleet/Agent containers, calls
+`<env-setup-dir>/scripts/run-data.sh synthetics` checks the Docker daemon, warns about stale Fleet/Agent containers, calls
 `/api/fleet/setup` (local and remote) and waits for `fleet-server-policy`. It also refreshes both agent
 images (`elastic-agent` + `elastic-agent-complete`, at most every 12h; `RUN_DATA_SKIP_PULL=1` skips) and,
 after enrolling, verifies the synthetics agent is healthy — a stale cached snapshot image makes
@@ -277,7 +277,7 @@ Mock data from `generate-monitors.js` can make monitors look Up even if the agen
 exit 125 (docker run failed) or 143 (Fleet Server timed out, usually missing `fleet-server-policy`),
 see `references/troubleshooting.md` → "Synthetics private location fails".
 
-**Heartbeat (minikube) with multiple Kibanas:** `<env-setup-dir>/run-data.sh synthetics heartbeat deploy` names the
+**Heartbeat (minikube) with multiple Kibanas:** `<env-setup-dir>/scripts/run-data.sh synthetics heartbeat deploy` names the
 Agent and its resources per instance (`elastic-agent-synthetics-<kibana-port>`, manifest
 `/tmp/kbn-dev-agent-synthetics-<port>.yaml`, API key `kbn-dev-synthetics-agent-<port>`), so each
 worktree's ES gets its own Agent and heartbeat monitors are Up in both. Service annotations are
@@ -287,21 +287,21 @@ re-run `heartbeat deploy` in the stale worktree. Details: `references/heartbeat-
 
 **Multiple Kibanas, persistent containers:** the Kibana script hardcodes Fleet Server host port 8220
 and `--rm` containers, so it supports only one instance and its containers disappear when Docker
-stops. `<env-setup-dir>/run-data.sh synthetics` derives a Fleet Server port from the Kibana port in `kibana.dev.yml`
+stops. `<env-setup-dir>/scripts/run-data.sh synthetics` derives a Fleet Server port from the Kibana port in `kibana.dev.yml`
 (`8220 + port - 5601`: 5601→8220, 5607→8226), creates the policy, location and enrollment token
 via the API, and starts `fleet-server-<port>` / `elastic-agent-<port>` with `--restart
 unless-stopped` for EVERY instance (they survive Docker restarts). `--legacy` runs the
-stock Kibana script instead. `<env-setup-dir>/run-data.sh synthetics reset`, `dev-start.sh kill <branch>` and `switch`
+stock Kibana script instead. `<env-setup-dir>/scripts/run-data.sh synthetics reset`, `dev-start.sh kill <branch>` and `switch`
 remove only the containers belonging to that instance. After an ES data reset or branch/version
-switch, re-run `<env-setup-dir>/run-data.sh synthetics` (stale enrollment, pinned image version). If a user's agents
+switch, re-run `<env-setup-dir>/scripts/run-data.sh synthetics` (stale enrollment, pinned image version). If a user's agents
 vanished after Docker closed, they were `--rm` containers from the stock script — just re-run. `dev-start.sh` writes the
 same port into `xpack.fleet.fleetServerHosts` in `kibana.dev.yml` (`__FLEET_SERVER_PORT__` in the
 template). A worktree generated earlier still has `8220` there: agents then stay "Updating"/
 "Unhealthy" because they check in to another instance's Fleet Server — edit the port and restart Kibana.
-`<env-setup-dir>/run-data.sh synthetics` now detects this (default `fleet_server_hosts` ≠ this instance's port): it aborts
+`<env-setup-dir>/scripts/run-data.sh synthetics` now detects this (default `fleet_server_hosts` ≠ this instance's port): it aborts
 before starting containers (and re-checks if the agent ends up unhealthy), printing the exact fix.
 The host is preconfigured, so the Fleet API returns 403 on PUT — only `kibana.dev.yml` can change it.
-Order: edit yml → `<env-setup-dir>/run-data.sh synthetics reset` → restart Kibana → `<env-setup-dir>/run-data.sh synthetics`.
+Order: edit yml → `<env-setup-dir>/scripts/run-data.sh synthetics reset` → restart Kibana → `<env-setup-dir>/scripts/run-data.sh synthetics`.
 
 For remote ES, it auto-reduces concurrency (payload 1000, concurrency 1,
 events-per-cycle 10) to avoid timeouts.
@@ -314,11 +314,11 @@ reversible. Monitors created by `break` are tagged with `[BREAK]` in their name
 so `fix` can clean them up.
 
 ```bash
-<env-setup-dir>/run-data.sh synthetics break <scenario>    # inject a failure
-<env-setup-dir>/run-data.sh synthetics fix <scenario>      # restore from a failure
-<env-setup-dir>/run-data.sh synthetics break all           # chaos mode — trigger all scenarios
-<env-setup-dir>/run-data.sh synthetics fix all             # full restore
-<env-setup-dir>/run-data.sh synthetics break help          # list available scenarios
+<env-setup-dir>/scripts/run-data.sh synthetics break <scenario>    # inject a failure
+<env-setup-dir>/scripts/run-data.sh synthetics fix <scenario>      # restore from a failure
+<env-setup-dir>/scripts/run-data.sh synthetics break all           # chaos mode — trigger all scenarios
+<env-setup-dir>/scripts/run-data.sh synthetics fix all             # full restore
+<env-setup-dir>/scripts/run-data.sh synthetics break help          # list available scenarios
 ```
 
 Available scenarios:
@@ -329,11 +329,11 @@ Available scenarios:
 | `fleet-degraded` | Stops Fleet Server container | Restarts Fleet Server containers |
 
 Prerequisites: a working Synthetics setup with at least 1 private location,
-1 enrolled agent, and 1-2 monitors. Run `<env-setup-dir>/run-data.sh synthetics` first to provision.
+1 enrolled agent, and 1-2 monitors. Run `<env-setup-dir>/scripts/run-data.sh synthetics` first to provision.
 
 ### Remote-only monitors for CCS testing
 
-`node generate-monitors.js --remote-only [--minimal] --elasticsearch-host <remote-es>`
+`node <env-setup-dir>/scripts/generate-monitors.js --remote-only [--minimal] --elasticsearch-host <remote-es>`
 does not call Kibana: it writes mock result docs (with stable `config_id`s, fake
 location "Remote Location", optional `--remote-kibana-url` → `kibanaUrl`) to the given
 ES only. A Kibana that has that ES configured as a remote cluster lists them as
@@ -347,7 +347,7 @@ refresh loop). Docs include a `state` object so the "Error states" tile has a va
 
 ### Heartbeat / k8s autodiscovery monitors
 
-`<env-setup-dir>/run-data.sh synthetics heartbeat` provisions **Elastic Agent–run synthetics monitors
+`<env-setup-dir>/scripts/run-data.sh synthetics heartbeat` provisions **Elastic Agent–run synthetics monitors
 that have no Kibana saved object** — the "Heartbeat / autodiscovery" case. An Agent
 runs in minikube with the Kubernetes provider and `synthetics/http|tcp` inputs; it
 autodiscovers annotated Services and ships pings straight to `synthetics-*` with no
@@ -355,15 +355,15 @@ saved object. This is the input the Synthetics app's read-only heartbeat-monitor
 surfacing consumes.
 
 ```bash
-<env-setup-dir>/run-data.sh synthetics heartbeat up          # one-shot: minikube → otel demo → deploy → annotate → wait → verify
-<env-setup-dir>/run-data.sh synthetics heartbeat deploy      # install synthetics pkg, create scoped API key, deploy Agent
-<env-setup-dir>/run-data.sh synthetics heartbeat annotate    # annotate otel-demo Services → autodiscovered monitors
-<env-setup-dir>/run-data.sh synthetics heartbeat verify      # check synthetics-* pings (+ location/space fields; FRESH/STALE verdict)
-<env-setup-dir>/run-data.sh synthetics heartbeat break <s>   # inject a failure: dead-key (default) | agent-down | unannotate
-<env-setup-dir>/run-data.sh synthetics heartbeat fix <s>     # restore from a break scenario (same names)
-<env-setup-dir>/run-data.sh synthetics heartbeat clear       # delete only ping data (monitors vanish from UI; Agent repopulates)
-<env-setup-dir>/run-data.sh synthetics heartbeat status      # Agent pod + recent logs
-<env-setup-dir>/run-data.sh synthetics heartbeat reset       # full teardown: delete Agent, annotations, pings, API key
+<env-setup-dir>/scripts/run-data.sh synthetics heartbeat up          # one-shot: minikube → otel demo → deploy → annotate → wait → verify
+<env-setup-dir>/scripts/run-data.sh synthetics heartbeat deploy      # install synthetics pkg, create scoped API key, deploy Agent
+<env-setup-dir>/scripts/run-data.sh synthetics heartbeat annotate    # annotate otel-demo Services → autodiscovered monitors
+<env-setup-dir>/scripts/run-data.sh synthetics heartbeat verify      # check synthetics-* pings (+ location/space fields; FRESH/STALE verdict)
+<env-setup-dir>/scripts/run-data.sh synthetics heartbeat break <s>   # inject a failure: dead-key (default) | agent-down | unannotate
+<env-setup-dir>/scripts/run-data.sh synthetics heartbeat fix <s>     # restore from a break scenario (same names)
+<env-setup-dir>/scripts/run-data.sh synthetics heartbeat clear       # delete only ping data (monitors vanish from UI; Agent repopulates)
+<env-setup-dir>/scripts/run-data.sh synthetics heartbeat status      # Agent pod + recent logs
+<env-setup-dir>/scripts/run-data.sh synthetics heartbeat reset       # full teardown: delete Agent, annotations, pings, API key
 ```
 
 **`up` handles the prerequisites for you** — it starts minikube if needed and
@@ -374,7 +374,7 @@ ES pass the superuser, and `up` reuses those creds for the otel-demo deploy too
 `HB_WAIT=<seconds>` (default 75):
 
 ```bash
-DATA_USERNAME=admin DATA_PASSWORD='<admin-pw>' <env-setup-dir>/run-data.sh synthetics heartbeat up
+DATA_USERNAME=admin DATA_PASSWORD='<admin-pw>' <env-setup-dir>/scripts/run-data.sh synthetics heartbeat up
 ```
 
 The individual subcommands above assume minikube is already running and the demo
@@ -397,7 +397,7 @@ Key facts the command handles automatically:
 Full manual runbook and troubleshooting: read
 `references/heartbeat-autodiscovery.md`.
 
-### Data generated by `<env-setup-dir>/run-data.sh slo`
+### Data generated by `<env-setup-dir>/scripts/run-data.sh slo`
 
 The `slo` command uses `kbn-data-forge` (`x-pack/scripts/data_forge.js`) with the
 `fake_stack` dataset and `good` event template. This generates data in the
@@ -409,7 +409,7 @@ The `slo` command uses `kbn-data-forge` (`x-pack/scripts/data_forge.js`) with th
 Data ingestion must happen **before** creating SLOs — there must be data in the
 target index first. The standard workflow is:
 
-1. Run `<env-setup-dir>/run-data.sh slo` to ingest fake_stack data
+1. Run `<env-setup-dir>/scripts/run-data.sh slo` to ingest fake_stack data
 2. Create an SLO via the Kibana API (see `references/kibana-api.md`)
 
 When creating SLOs on data_forge data, ALWAYS use the **Admin Console Availability** pattern:

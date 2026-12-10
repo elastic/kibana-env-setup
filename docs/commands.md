@@ -66,7 +66,7 @@ Each session has the same window structure:
 | # | Window | Panes |
 |---|---|---|
 | 0 | servers | left: ES + bootstrap · right: Kibana (auto-started). Detects remote ES and skips local ES. |
-| 1 | scripts | left: `<env-setup-dir>/run-data.sh synthetics` · middle: `<env-setup-dir>/run-data.sh slo` · right: `<env-setup-dir>/run-data.sh apm` (synthtrace `simple_trace --live`) (pre-populated, press Enter to run) |
+| 1 | scripts | left: `<env-setup-dir>/scripts/run-data.sh synthetics` · middle: `<env-setup-dir>/scripts/run-data.sh slo` · right: `<env-setup-dir>/scripts/run-data.sh apm` (synthtrace `simple_trace --live`) (pre-populated, press Enter to run) |
 | 2 | git | single pane |
 | 3 | editor | single pane |
 

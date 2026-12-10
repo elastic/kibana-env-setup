@@ -30,7 +30,7 @@ load_config() {
   WORKTREE_BASE="${WORKTREE_BASE:-$DEV_ROOT/worktrees}"
   ES_DATA_BASE="${ES_DATA_BASE:-$DEV_ROOT/es_data}"
   STATE_FILE="${STATE_FILE:-$HOME/.kibana-dev-state}"
-  KBN_START="${KBN_START:-$_SELF_DIR/../kbn-start.sh}"
+  KBN_START="${KBN_START:-$_SELF_DIR/../scripts/kbn-start.sh}"
   REMOTE_ES_CONFIG="${REMOTE_ES_CONFIG:-$HOME/.kibana-remote-es.yml}"
   MAIN_KIBANA_PORT="${MAIN_KIBANA_PORT:-5602}"
   MAIN_ES_PORT="${MAIN_ES_PORT:-9201}"
