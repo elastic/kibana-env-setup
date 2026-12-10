@@ -71,9 +71,13 @@ OBLT_CLUSTER_NAME="${OBLT_CLUSTER_NAME:-}"
 OBLT_CLUSTER_CREATE_CMD="${OBLT_CLUSTER_CREATE_CMD:-oblt-cli cluster create ccs --remote-cluster=edge-oblt}"
 
 # Script-relative paths (always derived from install location, not configurable)
-TEMPLATE="${0:A:h}/kibana.dev.yml.template"
-REMOTE_ES_EXAMPLE="${0:A:h}/kibana-remote-es.yml.example"
-CONF_EXAMPLE="${0:A:h}/kibana-dev.conf.example"
+# Templates and examples live in config/. The copy published by sync-skill.sh keeps them next to the
+# script, so fall back to that folder.
+CONFIG_DIR="${0:A:h}/config"
+[[ -d "$CONFIG_DIR" ]] || CONFIG_DIR="${0:A:h}"
+TEMPLATE="$CONFIG_DIR/kibana.dev.yml.template"
+REMOTE_ES_EXAMPLE="$CONFIG_DIR/kibana-remote-es.yml.example"
+CONF_EXAMPLE="$CONFIG_DIR/kibana-dev.conf.example"
 RUN_CHECKS="${0:A:h}/run-checks.sh"
 RUN_DATA="${0:A:h}/run-data.sh"
 

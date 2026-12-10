@@ -24,7 +24,8 @@ TEAM_REPO="${TEAM_REPO:-$HOME/Documents/Development/observability-dev}"
 SKILL_DEST="$TEAM_REPO/docs/actionable-obs/ai_helpers/skills/kibana-dev-env"
 
 # Scripts to include in the skill (source of truth is project root)
-# NOTE: the live kibana.dev.yml.template is intentionally NOT synced — the local
+# The config/ files are copied flat into the skill's scripts/ folder.
+# NOTE: the live config/kibana.dev.yml.template is intentionally NOT synced — the local
 # copy holds real dev config (cluster creds, preconfigured connectors incl.
 # secrets) and must not leak into the shared team repo. We sync the sanitized
 # kibana.dev.yml.template.example instead; teammates copy it to their own
@@ -35,9 +36,9 @@ SCRIPTS=(
   run-checks.sh
   run-data.sh
   generate-monitors.js
-  kibana-dev.conf.example
-  kibana-remote-es.yml.example
-  kibana.dev.yml.template.example
+  config/kibana-dev.conf.example
+  config/kibana-remote-es.yml.example
+  config/kibana.dev.yml.template.example
 )
 
 # ── COLOURS ───────────────────────────────────────────────
@@ -78,24 +79,24 @@ if [[ "${1:-}" == "--dry-run" ]]; then
     echo ""
     echo "Scripts:"
     for s in "${SCRIPTS[@]}"; do
-      echo "  ${GREEN}+${NC} scripts/$s"
+      echo "  ${GREEN}+${NC} scripts/${s:t}"
     done
   else
     # Use diff to show what would change (skill content)
     diff -rq "$SKILL_SRC" "$SKILL_DEST" --exclude scripts 2>/dev/null || true
     # Compare scripts
     for s in "${SCRIPTS[@]}"; do
-      if [[ ! -f "$SKILL_DEST/scripts/$s" ]]; then
-        echo "Only in $SCRIPT_DIR: scripts/$s (new)"
-      elif ! diff -q "$SCRIPT_DIR/$s" "$SKILL_DEST/scripts/$s" &>/dev/null; then
-        echo "Files differ: scripts/$s"
+      if [[ ! -f "$SKILL_DEST/scripts/${s:t}" ]]; then
+        echo "Only in $SCRIPT_DIR: scripts/${s:t} (new)"
+      elif ! diff -q "$SCRIPT_DIR/$s" "$SKILL_DEST/scripts/${s:t}" &>/dev/null; then
+        echo "Files differ: scripts/${s:t}"
       fi
     done
     # Check if everything is in sync
     local_changes=false
     diff -rq "$SKILL_SRC" "$SKILL_DEST" --exclude scripts &>/dev/null || local_changes=true
     for s in "${SCRIPTS[@]}"; do
-      [[ -f "$SKILL_DEST/scripts/$s" ]] && diff -q "$SCRIPT_DIR/$s" "$SKILL_DEST/scripts/$s" &>/dev/null || local_changes=true
+      [[ -f "$SKILL_DEST/scripts/${s:t}" ]] && diff -q "$SCRIPT_DIR/$s" "$SKILL_DEST/scripts/${s:t}" &>/dev/null || local_changes=true
     done
     if [[ "$local_changes" == false ]]; then
       echo "${GREEN}✓ Already in sync — no changes needed.${NC}"
@@ -123,8 +124,8 @@ rm -f "$SKILL_DEST"/scripts/* 2>/dev/null || true
 # Copy scripts from project root into scripts/ subfolder
 for s in "${SCRIPTS[@]}"; do
   if [[ -f "$SCRIPT_DIR/$s" ]]; then
-    cp "$SCRIPT_DIR/$s" "$SKILL_DEST/scripts/$s"
-    echo "  scripts/$s"
+    cp "$SCRIPT_DIR/$s" "$SKILL_DEST/scripts/${s:t}"
+    echo "  scripts/${s:t}"
   else
     echo "  ${YELLOW}⚠ Missing: $s${NC}"
   fi

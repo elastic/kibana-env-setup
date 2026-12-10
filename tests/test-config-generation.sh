@@ -14,7 +14,7 @@ source "$_SELF_DIR/test-helpers.sh"
 # ── Setup: source functions from dev-start.sh ─────────────
 # We source just the functions we need, not the whole script
 # (which would trigger the router at the bottom)
-TEMPLATE="$PROJECT_DIR/kibana.dev.yml.template"
+TEMPLATE="$PROJECT_DIR/config/kibana.dev.yml.template"
 
 # Colors needed by the functions
 RED='\033[0;31m'

@@ -39,7 +39,7 @@ By default, `renew` regenerates `kibana.dev.yml` for **all** compatible remote s
 ./dev-start.sh restart feat
 ```
 
-**Manual alternative:** Copy `kibana-remote-es.yml.example` to `~/.kibana-remote-es.yml` and paste your oblt-cli output there. The `server:` block is automatically stripped and replaced with the correct port. Everything else is kept: ES connection, monitoring indices, APM sources, encryption keys, uptime config, uiSettings, etc.
+**Manual alternative:** Copy `config/kibana-remote-es.yml.example` to `~/.kibana-remote-es.yml` and paste your oblt-cli output there. The `server:` block is automatically stripped and replaced with the correct port. Everything else is kept: ES connection, monitoring indices, APM sources, encryption keys, uptime config, uiSettings, etc.
 
 ### How it works
 

@@ -482,7 +482,7 @@ This passes `--no-watch` to `yarn start` for that restart only; the next normal 
 
 ### config/kibana.dev.yml
 
-Per-worktree Kibana config. Generated from `kibana.dev.yml.template` (local ES)
+Per-worktree Kibana config. Generated from `config/kibana.dev.yml.template` (local ES)
 or from `~/.kibana-remote-es.yml` (remote ES). Contains server port, ES hosts,
 and any custom Kibana settings (logging, feature flags, etc.).
 

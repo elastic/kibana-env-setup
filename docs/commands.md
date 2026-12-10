@@ -81,14 +81,14 @@ The `checks` window uses `run-checks.sh` — a helper script that scopes lint, t
 
 ## Kibana config template
 
-`kibana.dev.yml.template` lives in this repo and is picked up automatically — no copying needed. When a session is created, the script generates a `config/kibana.dev.yml` in each worktree by replacing the `__KIBANA_PORT__` and `__ES_PORT__` placeholders with the correct values.
+`config/kibana.dev.yml.template` lives in this repo and is picked up automatically — no copying needed. When a session is created, the script generates a `config/kibana.dev.yml` in each worktree by replacing the `__KIBANA_PORT__` and `__ES_PORT__` placeholders with the correct values.
 
-To customise defaults (credentials, Fleet config, remote ES, etc.), edit `kibana.dev.yml.template` in the repo directly.
+To customise defaults (credentials, Fleet config, remote ES, etc.), edit `config/kibana.dev.yml.template` in the repo directly.
 
 To propagate template changes to all running sessions without tearing them down:
 
 ```bash
-vim kibana.dev.yml.template          # add a logger, feature flag, etc.
+vim config/kibana.dev.yml.template   # add a logger, feature flag, etc.
 ./dev-start.sh sync                  # regenerate kibana.dev.yml in all worktrees
 ./dev-start.sh restart feat          # restart to pick up changes
 ```
