@@ -93,7 +93,7 @@ cd <env-setup-dir>/hub && npm install && npm start   # then open http://localhos
 ### Stop and start again
 
 - `Ctrl-a d` detaches: you leave tmux, everything keeps running.
-- `./dev-start.sh` the next morning starts whatever is missing and attaches again.
+- `./dev-start.sh` the next morning starts `kibana-feat` if it is missing and attaches again. `kibana-main` is optional (a second Kibana and Elasticsearch): add `--with-main`, or `START_MAIN=true` in `~/.kibana-dev.conf`.
 - `./dev-start.sh kill-all` stops every Kibana session.
 
 ## Daily workflow
@@ -107,7 +107,7 @@ cd <env-setup-dir>/hub && npm install && npm start   # then open http://localhos
 **Switch between sessions:**
 
 ```
-Ctrl-a s  →  select kibana-main or kibana-feat
+Ctrl-a s  →  select another session (kibana-feat, kibana-main if started)
 ```
 
 **Review a colleague's PR:**

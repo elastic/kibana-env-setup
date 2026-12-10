@@ -83,6 +83,8 @@ CONF_EXAMPLE="$CONFIG_DIR/kibana-dev.conf.example"
 RUN_CHECKS="$SCRIPTS_DIR/run-checks.sh"
 RUN_DATA="$SCRIPTS_DIR/run-data.sh"
 
+# kibana-main is optional: ./dev-start.sh starts it only with --with-main or START_MAIN=true.
+START_MAIN="${START_MAIN:-false}"
 # kibana-main — permanent, never changes
 MAIN_KIBANA_PORT="${MAIN_KIBANA_PORT:-5602}"
 MAIN_ES_PORT="${MAIN_ES_PORT:-9201}"
@@ -527,7 +529,8 @@ print_help() {
   echo "${BOLD}dev-start.sh — Kibana tmux + worktree manager${NC}"
   echo ""
   echo "  ${YELLOW}Sessions${NC}"
-  echo "    ${GREEN}(no args)${NC}                              Start/attach all sessions (+ recover orphans)"
+  echo "    ${GREEN}(no args)${NC}                              Start/attach kibana-feat (+ recover orphans)"
+  echo "    ${GREEN}--with-main${NC}                            Also start kibana-main (or set START_MAIN=true in ~/.kibana-dev.conf)"
   echo "    ${GREEN}switch <branch> [--remote|--serverless]${NC} Switch kibana-feat to a branch (--serverless[=oblt|security|es], default oblt)"
   echo "    ${GREEN}new <branch> [--full] [--remote|--serverless]${NC}  Create worktree + hotfix session"
   echo "    ${GREEN}attach <branch>${NC}                        Attach to an existing session"
@@ -2511,25 +2514,27 @@ cmd_main() {
   if [[ ! -f "$KBN_START" ]]; then
     echo "${RED}Error:${NC} kbn-start.sh not found at $KBN_START"
     echo ""
-    echo "  It should sit next to dev-start.sh in your kibana-env-setup clone."
+    echo "  It should be in the scripts/ folder of your kibana-env-setup clone."
     echo "  If KBN_START is set in ~/.kibana-dev.conf, remove that line or fix the path."
     exit 1
   fi
 
   load_feat_state
 
-  # kibana-main
-  if ! tmux has-session -t "kibana-main" 2>/dev/null; then
-    echo "${BLUE}→${NC} Creating ${BOLD}kibana-main${NC}  Kibana :$MAIN_KIBANA_PORT  ES :$MAIN_ES_PORT..."
-    [[ ! -f "$KIBANA_MAIN_DIR/config/kibana.dev.yml" ]] && \
-      generate_kibana_dev_yml "$KIBANA_MAIN_DIR" "$MAIN_KIBANA_PORT" "$MAIN_ES_PORT"
-    generate_cursor_mcp_json "$KIBANA_MAIN_DIR" "$MAIN_KIBANA_PORT" "$MAIN_HOST"
-    tmux new-session -d -s "kibana-main" -c "$KIBANA_MAIN_DIR"
-    build_kibana_session "kibana-main" "$KIBANA_MAIN_DIR" \
-      "$MAIN_KIBANA_PORT" "$MAIN_ES_PORT" "$MAIN_HOST" "$MAIN_DATA_FOLDER"
-    echo "${GREEN}✓${NC} Session: kibana-main"
-  else
-    echo "${YELLOW}↩${NC} Session kibana-main already running, skipping."
+  # kibana-main (optional: --with-main or START_MAIN=true)
+  if [[ "$START_MAIN" == true ]]; then
+    if ! tmux has-session -t "kibana-main" 2>/dev/null; then
+      echo "${BLUE}→${NC} Creating ${BOLD}kibana-main${NC}  Kibana :$MAIN_KIBANA_PORT  ES :$MAIN_ES_PORT..."
+      [[ ! -f "$KIBANA_MAIN_DIR/config/kibana.dev.yml" ]] && \
+        generate_kibana_dev_yml "$KIBANA_MAIN_DIR" "$MAIN_KIBANA_PORT" "$MAIN_ES_PORT"
+      generate_cursor_mcp_json "$KIBANA_MAIN_DIR" "$MAIN_KIBANA_PORT" "$MAIN_HOST"
+      tmux new-session -d -s "kibana-main" -c "$KIBANA_MAIN_DIR"
+      build_kibana_session "kibana-main" "$KIBANA_MAIN_DIR" \
+        "$MAIN_KIBANA_PORT" "$MAIN_ES_PORT" "$MAIN_HOST" "$MAIN_DATA_FOLDER"
+      echo "${GREEN}✓${NC} Session: kibana-main"
+    else
+      echo "${YELLOW}↩${NC} Session kibana-main already running, skipping."
+    fi
   fi
 
   # kibana-feat
@@ -2566,9 +2571,13 @@ cmd_main() {
   echo "   kibana-feat  ($FEAT_BRANCH)"
   echo "     Kibana  → http://localhost:${FEAT_KIBANA_PORT}"
   echo "     Cursor  → KIBANA_URL=http://${FEAT_HOST}:${FEAT_KIBANA_PORT}"
-  echo "   kibana-main"
-  echo "     Kibana  → http://localhost:${MAIN_KIBANA_PORT}"
-  echo "     Cursor  → KIBANA_URL=http://${MAIN_HOST}:${MAIN_KIBANA_PORT}"
+  if [[ "$START_MAIN" == true ]] || tmux has-session -t "kibana-main" 2>/dev/null; then
+    echo "   kibana-main"
+    echo "     Kibana  → http://localhost:${MAIN_KIBANA_PORT}"
+    echo "     Cursor  → KIBANA_URL=http://${MAIN_HOST}:${MAIN_KIBANA_PORT}"
+  else
+    echo "   (kibana-main is off: add --with-main, or START_MAIN=true in ~/.kibana-dev.conf)"
+  fi
   echo ""
   echo "  Kibana auto-starts in each session once ES is ready."
   echo ""
@@ -2594,7 +2603,7 @@ fi
 
 # ── ROUTER ────────────────────────────────────────────────
 case "${1:-main}" in
-  main)        cmd_main ;;
+  main|--with-main) [[ "${1:-}" == "--with-main" ]] && START_MAIN=true; cmd_main ;;
   setup)       cmd_setup ;;
   restart)     shift; cmd_restart "$@" ;;
   renew)       shift; cmd_renew "$@" ;;

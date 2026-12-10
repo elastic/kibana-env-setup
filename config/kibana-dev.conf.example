@@ -36,6 +36,9 @@
 # HOTFIX_ES_PORT_START=9202
 
 # ── Hosts ────────────────────────────────────────────────
+# Also start kibana-main (a second Kibana + ES) with plain ./dev-start.sh. Default: false.
+# START_MAIN=true
+
 # Custom hostnames (must be in /etc/hosts → 127.0.0.1)
 # MAIN_HOST="kibana-main.local"
 # FEAT_HOST="kibana-feat.local"

@@ -761,7 +761,7 @@
       <ul class="check">
         <li>Named sessions with structured windows per concern</li>
         <li>Switch branches = Ctrl-a s, no restarts needed</li>
-        <li>kibana-main and kibana-feat run concurrently on different ports</li>
+        <li>kibana-feat, and optionally kibana-main, run concurrently on different ports</li>
         <li>Sessions survive terminal close, persist until machine reboot</li>
         <li>Ports auto-assigned, never conflict</li>
         <li>One command starts everything automatically</li>
@@ -776,13 +776,13 @@
   <div class="section-label">02 · tmux Session Structure</div>
   <h2>Sessions, Windows & Panes</h2>
 
-  <p>There are <strong style="color:var(--text-bright)">2 permanent sessions</strong> — <span style="color:var(--green)">kibana-feat</span> and <span style="color:var(--blue)">kibana-main</span> — always running in the background. On top of that, you can spin up as many <strong style="color:var(--text-bright)">temporary sessions</strong> as you need using <span class="code-inline">./dev-start.sh new &lt;branch&gt;</span> — for PR reviews, hotfixes, testing a colleague's branch, etc. Kill them when done. Switch between any session instantly with <span class="code-inline">Ctrl-a s</span>.</p>
+  <p>There are <strong style="color:var(--text-bright)">1 main session</strong>, <span style="color:var(--green)">kibana-feat</span>, running in the background, plus an optional second one, <span style="color:var(--blue)">kibana-main</span> (add <span class="code-inline">--with-main</span> or set <span class="code-inline">START_MAIN=true</span>). On top of that, you can spin up as many <strong style="color:var(--text-bright)">temporary sessions</strong> as you need using <span class="code-inline">./dev-start.sh new &lt;branch&gt;</span> — for PR reviews, hotfixes, testing a colleague's branch, etc. Kill them when done. Switch between any session instantly with <span class="code-inline">Ctrl-a s</span>.</p>
 
   <div class="card card-green" style="margin-top:24px">
     <div class="card-label">Design rationale</div>
     <p style="margin-bottom:12px"><strong style="color:var(--text-bright)">kibana-feat always runs on the default ports</strong> — Kibana <code style="color:var(--green)">:5601</code> and ES <code style="color:var(--green)">:9200</code> — because that's where most of your day-to-day development happens. No port memorization needed.</p>
-    <p style="margin-bottom:12px"><strong style="color:var(--text-bright)">kibana-main is kept clean</strong> on <code style="color:var(--blue)">:5602</code> / <code style="color:var(--blue)">:9201</code>, reserved for checking the latest state of main without interfering with your feature work.</p>
-    <p style="margin-bottom:12px"><strong style="color:var(--text-bright)">Temporary sessions</strong> get ports auto-assigned from <code style="color:var(--yellow)">:5603+</code>. Spin up as many as you want — they never conflict with each other or with the permanent sessions.</p>
+    <p style="margin-bottom:12px"><strong style="color:var(--text-bright)">kibana-main is optional and kept clean</strong> (it is a second Kibana and Elasticsearch, so it uses more memory) on <code style="color:var(--blue)">:5602</code> / <code style="color:var(--blue)">:9201</code>, reserved for checking the latest state of main without interfering with your feature work.</p>
+    <p style="margin-bottom:12px"><strong style="color:var(--text-bright)">Temporary sessions</strong> get ports auto-assigned from <code style="color:var(--yellow)">:5603+</code>. Spin up as many as you want — they never conflict with each other or with kibana-feat or kibana-main.</p>
     <p>When you finish a feature and move to a new one, run <span class="code-inline">./dev-start.sh switch &lt;new-branch&gt;</span>. Your new feature branch will be set up in <code style="color:var(--green)">kibana-feat</code>, automatically configured on the default ports. You don't have to handle any of this yourself.</p>
   </div>
 
@@ -808,7 +808,7 @@
       <div class="session-header">
         <div class="session-dot" style="background:#4db8ff"></div>
         <div class="session-name">kibana-main</div>
-        <div class="session-badge badge-perm">permanent</div>
+        <div class="session-badge badge-perm">optional</div>
       </div>
       <div class="session-windows">
         <div class="win-row"><span class="win-num">0</span><span class="win-name">servers</span><span class="win-panes">left: ES · right: Kibana</span></div>
@@ -985,7 +985,7 @@
     <div class="autostart-row">
       <div class="as-box" style="background:var(--green-bg);border-color:var(--green-bd);color:var(--green)">./dev-start.sh</div>
       <div class="as-arrow">→</div>
-      <div class="as-note">reads ~/.kibana-dev-state, creates all sessions</div>
+      <div class="as-note">reads ~/.kibana-dev-state, creates kibana-feat (kibana-main with --with-main)</div>
     </div>
     <div class="autostart-row" style="padding-left:20px">
       <div class="as-box" style="background:var(--blue-bg);border-color:var(--blue-bd);color:var(--blue)">kbn-start.sh</div>
@@ -1228,7 +1228,7 @@ elasticsearch.password: "changeme"</pre>
       </div>
       <div class="flow-body">
         <div class="flow-title">Morning — start everything</div>
-        <div class="flow-desc">One command recreates all sessions if they don't exist, or reattaches to kibana-feat if they do.</div>
+        <div class="flow-desc">One command recreates kibana-feat if it doesn't exist, or reattaches to it if it does.</div>
         <span class="code-inline">./dev-start.sh</span> &nbsp;from the clone, or <span class="code-inline">kdev</span> from anywhere (alias, see the README)
       </div>
     </div>
@@ -1252,7 +1252,7 @@ elasticsearch.password: "changeme"</pre>
       </div>
       <div class="flow-body">
         <div class="flow-title">Check main branch behavior</div>
-        <div class="flow-desc">Switch to kibana-main without touching your feature session. Both Kibana instances run concurrently on different ports. kibana-feat stays untouched.</div>
+        <div class="flow-desc">If you started kibana-main (<code>./dev-start.sh --with-main</code>), switch to it without touching your feature session. Both Kibana instances run concurrently on different ports.</div>
         <span class="code-inline">Ctrl-a s</span> &nbsp;→ select kibana-main
       </div>
     </div>
@@ -1306,7 +1306,7 @@ elasticsearch.password: "changeme"</pre>
 
     <div class="cmd-group">
       <div class="cmd-group-header" style="color:var(--green)">dev-start.sh commands</div>
-      <div class="cmd-row"><span class="cmd-text" style="color:var(--green)">./dev-start.sh</span><span class="cmd-desc">start / attach all sessions</span></div>
+      <div class="cmd-row"><span class="cmd-text" style="color:var(--green)">./dev-start.sh</span><span class="cmd-desc">start / attach kibana-feat (<code>--with-main</code> adds kibana-main)</span></div>
       <div class="cmd-row"><span class="cmd-text" style="color:var(--green)">./dev-start.sh switch &lt;branch&gt;</span><span class="cmd-desc">switch feat to new branch (local ES)</span></div>
       <div class="cmd-row"><span class="cmd-text" style="color:var(--green)">./dev-start.sh switch &lt;branch&gt; --remote</span><span class="cmd-desc">switch with remote ES (reads ~/.kibana-remote-es.yml)</span></div>
       <div class="cmd-row"><span class="cmd-text" style="color:var(--green)">./dev-start.sh new &lt;branch&gt;</span><span class="cmd-desc">spin up a temporary session for any branch (PR review, hotfix, testing)</span></div>

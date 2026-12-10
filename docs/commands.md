@@ -5,7 +5,8 @@
 ## Commands
 
 ```bash
-./dev-start.sh                            # start/attach all sessions
+./dev-start.sh                            # start/attach kibana-feat (+ recover orphaned worktrees)
+./dev-start.sh --with-main                # also start kibana-main (or START_MAIN=true in ~/.kibana-dev.conf)
 ./dev-start.sh switch <branch>            # replace kibana-feat with a new branch (local ES)
 ./dev-start.sh switch <branch> --remote   # switch with remote ES (reads ~/.kibana-remote-es.yml)
 ./dev-start.sh new <branch>               # spin up a temporary session (PR review, hotfix)
