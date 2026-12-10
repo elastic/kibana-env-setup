@@ -1,37 +1,57 @@
 import { useState } from 'react';
 import {
-  EuiBasicTable,
-  EuiButton,
   EuiButtonEmpty,
   EuiConfirmModal,
+  EuiContextMenuItem,
+  EuiContextMenuPanel,
   EuiFlexGroup,
   EuiFlexItem,
   EuiHealth,
   EuiLink,
-  EuiPanel,
+  EuiPopover,
   EuiSpacer,
-  EuiText,
-  EuiTitle,
 } from '@elastic/eui';
-import type { RuleStatus, SloStatus, StarterSet } from '../api.ts';
-import { NextSteps } from './NextSteps.tsx';
+import type { RuleStatus, SloStatus, StarterSet, SyntheticsView } from '../api.ts';
+import { Row, RowList } from './Row.tsx';
+import { headline } from './SyntheticsPanel.tsx';
 
-const SLO_COLORS: Record<string, string> = {
-  HEALTHY: 'success',
-  DEGRADING: 'warning',
-  VIOLATED: 'danger',
-  NO_DATA: 'subdued',
-};
+/**
+ * The Status tab: one line each for SLOs, alerts and Synthetics, each linking to the Kibana page
+ * with the details. Not a second Kibana: counts and a colour, nothing more.
+ */
 
-const pct = (value: number | null) => (value === null ? '–' : `${(value * 100).toFixed(2)}%`);
+const SLO_ORDER = ['VIOLATED', 'DEGRADING', 'HEALTHY', 'NO_DATA'];
+const SLO_COLORS: Record<string, string> = { HEALTHY: 'success', DEGRADING: 'warning', VIOLATED: 'danger', NO_DATA: 'subdued' };
+const sloWord = (s: string) => s.replace('_', ' ').toLowerCase();
+
+function sloSummary(slos: SloStatus[]) {
+  if (slos.length === 0) return { color: 'subdued', text: 'None yet. Run slo-healthy or slo-burning.' };
+  const counts = new Map<string, number>();
+  for (const slo of slos) counts.set(slo.status, (counts.get(slo.status) ?? 0) + 1);
+  const ordered = SLO_ORDER.filter((s) => counts.has(s)).concat([...counts.keys()].filter((s) => !SLO_ORDER.includes(s)));
+  return {
+    color: SLO_COLORS[ordered[0]] ?? 'subdued',
+    text: ordered.map((s) => `${counts.get(s)} ${sloWord(s)}`).join(' · '),
+  };
+}
+
+function alertSummary(rules: RuleStatus[]) {
+  if (rules.length === 0) return { color: 'subdued', text: 'No rules yet. slo-burning creates one.' };
+  const active = rules.reduce((n, r) => n + (r.activeAlerts ?? 0), 0);
+  const ruleText = `${rules.length} rule${rules.length === 1 ? '' : 's'}`;
+  return active > 0
+    ? { color: 'danger', text: `${ruleText} · ${active} active alert${active === 1 ? '' : 's'}` }
+    : { color: 'success', text: `${ruleText} · no active alerts` };
+}
 
 type Confirm = { kind: 'cleanup' } | { kind: 'reset'; set: StarterSet };
 
 export function ResourcesPanel({
   worktree,
+  kibanaUrl,
   slos,
   rules,
-  nextSteps,
+  synthetics,
   resettableSets,
   busy,
   onRefresh,
@@ -39,9 +59,10 @@ export function ResourcesPanel({
   onReset,
 }: {
   worktree: string;
+  kibanaUrl: string;
   slos: SloStatus[];
   rules: RuleStatus[];
-  nextSteps: string[];
+  synthetics?: SyntheticsView;
   resettableSets: StarterSet[];
   busy: boolean;
   onRefresh: () => void;
@@ -49,92 +70,72 @@ export function ResourcesPanel({
   onReset: (setId: string) => void;
 }) {
   const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const [resetOpen, setResetOpen] = useState(false);
+  const slo = sloSummary(slos);
+  const alerts = alertSummary(rules);
+  const synth = synthetics ? headline(synthetics) : { color: 'subdued', text: 'Checking…' };
+  const open = (path: string) => (
+    <EuiFlexItem grow={false}>
+      <EuiLink href={`${kibanaUrl}${path}`} target="_blank" external>
+        Open in Kibana
+      </EuiLink>
+    </EuiFlexItem>
+  );
 
   return (
-    <EuiPanel hasBorder paddingSize="l">
-      <EuiFlexGroup alignItems="center" responsive={false}>
-        <EuiFlexItem>
-          <EuiTitle size="xs">
-            <h3>SLOs and rules the hub created in {worktree}</h3>
-          </EuiTitle>
-        </EuiFlexItem>
+    <>
+      <RowList>
+        <Row name="SLOs" detail={<EuiHealth color={slo.color}>{slo.text}</EuiHealth>}>
+          {open('/app/slos')}
+        </Row>
+        <Row name="Alerts" detail={<EuiHealth color={alerts.color}>{alerts.text}</EuiHealth>}>
+          {open('/app/observability/alerts')}
+        </Row>
+        <Row name="Synthetics" detail={<EuiHealth color={synth.color}>{synth.text}</EuiHealth>}>
+          {open('/app/synthetics')}
+        </Row>
+      </RowList>
+      <EuiSpacer size="m" />
+      <EuiFlexGroup gutterSize="s" responsive={false} wrap>
         <EuiFlexItem grow={false}>
           <EuiButtonEmpty size="s" iconType="refresh" onClick={onRefresh} isLoading={busy}>
             Refresh
           </EuiButtonEmpty>
         </EuiFlexItem>
-      </EuiFlexGroup>
-      <EuiSpacer size="s" />
-      <EuiBasicTable<SloStatus>
-        tableCaption="SLOs created by the hub"
-        items={slos}
-        noItemsMessage="No SLOs yet. Run slo-healthy or slo-burning to create one."
-        columns={[
-          {
-            field: 'name',
-            name: 'SLO',
-            render: (name: string, slo: SloStatus) => (
-              <EuiLink href={slo.url} target="_blank" external>
-                {name}
-              </EuiLink>
-            ),
-          },
-          {
-            field: 'status',
-            name: 'Status',
-            render: (status: string) => (
-              <EuiHealth color={SLO_COLORS[status] ?? 'subdued'}>{status.replace('_', ' ').toLowerCase()}</EuiHealth>
-            ),
-          },
-          { field: 'sliValue', name: 'SLI', render: (v: number | null) => pct(v) },
-          { field: 'errorBudgetRemaining', name: 'Error budget left', render: (v: number | null) => pct(v) },
-        ]}
-      />
-      <EuiSpacer size="m" />
-      <EuiBasicTable<RuleStatus>
-        tableCaption="Rules created by the hub"
-        items={rules}
-        noItemsMessage="No rules yet. slo-burning creates a burn-rate rule."
-        columns={[
-          {
-            field: 'name',
-            name: 'Burn-rate rule',
-            render: (name: string, rule: RuleStatus) => (
-              <EuiLink href={rule.url} target="_blank" external>
-                {name}
-              </EuiLink>
-            ),
-          },
-          {
-            field: 'activeAlerts',
-            name: 'Active alerts',
-            render: (n: number | null) =>
-              n === null ? '–' : <EuiHealth color={n > 0 ? 'danger' : 'success'}>{n}</EuiHealth>,
-          },
-          { field: 'lastOutcome', name: 'Last run', render: (v: string | null) => v ?? 'not run yet' },
-        ]}
-      />
-      <EuiSpacer size="m" />
-      <NextSteps steps={nextSteps} />
-      <EuiSpacer size="m" />
-      <EuiFlexGroup gutterSize="s" wrap responsive={false}>
         <EuiFlexItem grow={false}>
-          <EuiButton size="s" color="danger" iconType="trash" onClick={() => setConfirm({ kind: 'cleanup' })}>
+          <EuiButtonEmpty size="s" color="danger" iconType="trash" onClick={() => setConfirm({ kind: 'cleanup' })}>
             Clean up SLOs and rules
-          </EuiButton>
+          </EuiButtonEmpty>
         </EuiFlexItem>
-        {resettableSets.map((set) => (
-          <EuiFlexItem grow={false} key={set.id}>
-            <EuiButton size="s" color="danger" iconType="eraser" onClick={() => setConfirm({ kind: 'reset', set })}>
-              Reset {set.id} data
-            </EuiButton>
+        {resettableSets.length > 0 && (
+          <EuiFlexItem grow={false}>
+            <EuiPopover
+              isOpen={resetOpen}
+              closePopover={() => setResetOpen(false)}
+              panelPaddingSize="none"
+              button={
+                <EuiButtonEmpty size="s" color="danger" iconType="eraser" onClick={() => setResetOpen((o) => !o)}>
+                  Reset data
+                </EuiButtonEmpty>
+              }
+            >
+              <EuiContextMenuPanel
+                items={resettableSets.map((set) => (
+                  <EuiContextMenuItem
+                    key={set.id}
+                    onClick={() => {
+                      setResetOpen(false);
+                      setConfirm({ kind: 'reset', set });
+                    }}
+                  >
+                    {set.dataReset?.sharedWith.length ? `${[set.id, ...set.dataReset.sharedWith].join(' and ')}` : set.id}
+                  </EuiContextMenuItem>
+                ))}
+              />
+            </EuiPopover>
           </EuiFlexItem>
-        ))}
+        )}
       </EuiFlexGroup>
-      <EuiSpacer size="s" />
-      <EuiText size="xs" color="subdued">
-        For a clean start: stop the jobs, clean up, reset the data, then run the sets again.
-      </EuiText>
 
       {confirm?.kind === 'cleanup' && (
         <EuiConfirmModal
@@ -149,8 +150,8 @@ export function ResourcesPanel({
           buttonColor="danger"
         >
           <p>
-            Deletes every SLO and burn-rate rule the hub created in <strong>{worktree}</strong>. Objects you created by
-            hand stay, and so does the ingested data.
+            Deletes every SLO and burn-rate rule the hub created in <strong>{worktree}</strong>. Objects you made by hand
+            stay, and so does the data.
           </p>
         </EuiConfirmModal>
       )}
@@ -168,16 +169,14 @@ export function ResourcesPanel({
           buttonColor="danger"
         >
           <p>
-            Deletes the indices <code>{confirm.set.dataReset?.indexPattern}</code> in <strong>{worktree}</strong>.
+            Deletes <code>{confirm.set.dataReset?.indexPattern}</code> in <strong>{worktree}</strong>.
           </p>
           {confirm.set.dataReset?.sharedWith.length ? (
-            <p>
-              {confirm.set.dataReset.sharedWith.join(' and ')} write to the same indices, so their data goes too.
-            </p>
+            <p>{confirm.set.dataReset.sharedWith.join(' and ')} use the same indices, so their data goes too.</p>
           ) : null}
-          <p>Stop the jobs writing to it first; the hub refuses otherwise.</p>
+          <p>Stop the jobs writing to it first.</p>
         </EuiConfirmModal>
       )}
-    </EuiPanel>
+    </>
   );
 }

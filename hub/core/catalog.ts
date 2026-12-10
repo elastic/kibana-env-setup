@@ -49,13 +49,13 @@ const fakeStack = (mode: 'good' | 'bad'): string[] => [
 const SYNTHETICS_SCENARIOS = [
   'agent-offline',
   'fleet-degraded',
-  'policy-disabled',
 ];
 
 export const CATALOG: StarterSet[] = [
   {
     id: 'slo-healthy',
     title: 'SLO data, healthy services',
+    tagline: 'An SLO that stays green',
     summary:
       'Continuous fake_stack logs and metrics with good events, plus a ready-made availability SLO that stays within budget.',
     contents: fakeStack('good'),
@@ -94,6 +94,7 @@ export const CATALOG: StarterSet[] = [
   {
     id: 'slo-burning',
     title: 'SLO data, failing services',
+    tagline: 'A burning SLO and alert',
     summary:
       'Continuous fake_stack data with bad events, plus a ready-made availability SLO and burn-rate rule, so the SLO burns its error budget and the rule fires.',
     contents: fakeStack('bad'),
@@ -132,6 +133,7 @@ export const CATALOG: StarterSet[] = [
   {
     id: 'synthetics-minimal',
     title: 'Synthetics with a private location',
+    tagline: 'Four monitors in Docker',
     summary:
       'A real Fleet Server and Elastic Agent in Docker, one private location, and four monitors (one per type) with mock results.',
     contents: [
@@ -193,6 +195,7 @@ export const CATALOG: StarterSet[] = [
   {
     id: 'apm-simple',
     title: 'APM traces, live',
+    tagline: 'Three services, half failing',
     summary:
       'Live synthetic APM traces from the synthtrace simple_trace scenario: services, transactions, errors and metrics.',
     contents: [

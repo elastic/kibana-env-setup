@@ -14,6 +14,8 @@ export interface SetStep {
 export interface StarterSet {
   id: string;
   title: string;
+  /** Five words or fewer: the one line the page shows next to the title. Details live in `summary`. */
+  tagline: string;
   summary: string;
   /** What the generated data actually contains, in plain words, so nobody has to read generator code. */
   contents: string[];

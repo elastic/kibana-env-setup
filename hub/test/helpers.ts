@@ -22,6 +22,7 @@ export function fakeSet(steps: Array<[string, boolean]>, requires: StarterSet['r
   return {
     id: 'fake',
     title: 'Fake',
+    tagline: 'Fake',
     summary: 'Fake set',
     contents: [],
     useCases: [],

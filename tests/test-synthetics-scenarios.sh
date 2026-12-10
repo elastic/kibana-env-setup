@@ -81,9 +81,6 @@ it "lists agent-offline scenario"
 it "lists fleet-degraded scenario"
   assert_contains "$BREAK_HELP" "fleet-degraded"
 
-it "lists policy-disabled scenario"
-  assert_contains "$BREAK_HELP" "policy-disabled"
-
 it "lists all (chaos mode) option"
   assert_contains "$BREAK_HELP" "all"
 
@@ -101,9 +98,6 @@ it "lists agent-offline fix"
 
 it "lists fleet-degraded fix"
   assert_contains "$FIX_HELP" "fleet-degraded"
-
-it "lists policy-disabled fix"
-  assert_contains "$FIX_HELP" "policy-disabled"
 
 it "lists public-locations fix"
   assert_contains "$FIX_HELP" "public-locations"
@@ -237,16 +231,6 @@ for loc in locs:
 " 2>/dev/null
     }
 
-    _synth_find_package_policy() {
-      curl -s "$KIBANA_URL/api/fleet/package_policies?kuery=fleet-package-policies.package.name:synthetics&perPage=10" \
-        -H "kbn-xsrf: true" -u "$AUTH" 2>/dev/null | python3 -c "
-import sys, json
-data = json.load(sys.stdin)
-items = data.get('items', [])
-if items: print(items[0]['id'])
-" 2>/dev/null
-    }
-
     _synth_find_private_monitor() {
       curl -s "$KIBANA_URL/api/synthetics/monitors?perPage=100" \
         -H "kbn-xsrf: true" -H "elastic-api-version: 2023-10-31" \
@@ -271,10 +255,6 @@ it "finds synthetics agent (not fleet-server)"
 it "finds private location"
   result=$(run_helper _synth_find_private_location)
   assert_eq "loc-001" "$result"
-
-it "finds first synthetics package policy"
-  result=$(run_helper _synth_find_package_policy)
-  assert_eq "mon-001-loc-001" "$result"
 
 it "finds first monitor on a private location"
   result=$(run_helper _synth_find_private_monitor)
@@ -322,10 +302,6 @@ it "returns empty when no agents found"
 
 it "returns empty when no private locations found"
   result=$(run_helper _synth_find_private_location)
-  assert_eq "" "$result"
-
-it "returns empty when no package policies found"
-  result=$(run_helper _synth_find_package_policy)
   assert_eq "" "$result"
 
 it "returns empty when no private monitors found"
@@ -377,24 +353,7 @@ it "agent-offline shows error when no container found"
 
 it "fleet-degraded shows error when no container found"
   output=$(run_script synthetics break fleet-degraded 2>&1) || true
-  assert_contains "$output" "No Fleet Server container found"
-
-it "policy-disabled shows error when no package policies"
-  output=$(run_script synthetics break policy-disabled 2>&1) || true
-  assert_contains "$output" "No synthetics package policies found"
-
-
-# ══════════════════════════════════════════════════════════
-#  BREAK MONITOR NAMING
-# ══════════════════════════════════════════════════════════
-
-describe "break scenarios use [BREAK] prefix in monitor names"
-
-# Check the script source directly for [BREAK] naming convention
-SCRIPT_CONTENT=$(cat "$SCRIPT")
-
-it "fix cleans up monitors with [BREAK] in name"
-  assert_contains "$SCRIPT_CONTENT" "[BREAK]"
+  assert_contains "$output" "No Fleet Server container for this instance"
 
 
 # ══════════════════════════════════════════════════════════
@@ -410,9 +369,6 @@ it "agent-offline mentions fix command"
 
 it "fleet-degraded mentions fix command"
   assert_contains "$SCRIPT_CONTENT" "run-data synthetics fix fleet-degraded"
-
-it "policy-disabled mentions fix command"
-  assert_contains "$SCRIPT_CONTENT" "run-data synthetics fix policy-disabled"
 
 
 # ── Print results ─────────────────────────────────────────

@@ -76,6 +76,7 @@ export function scenarioAsSet(scenario: Scenario, action: 'break' | 'fix'): Star
   return {
     id: scenarioSetId(scenario.id, action),
     title: `${action === 'break' ? 'Break' : 'Fix'}: ${scenario.title}`,
+    tagline: scenario.summary,
     summary: action === 'break' ? scenario.breaks : scenario.fixes,
     contents: [],
     useCases: [],

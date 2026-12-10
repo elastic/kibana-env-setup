@@ -1,4 +1,5 @@
-import { EuiBadge, EuiButtonEmpty, EuiButtonIcon, EuiFlexGroup, EuiFlexItem, EuiIcon, EuiPopover, EuiText, EuiToolTip } from '@elastic/eui';
+import { EuiBadge, EuiButtonEmpty, EuiButtonIcon, EuiFlexItem, EuiIcon, EuiPopover, EuiText, EuiToolTip } from '@elastic/eui';
+import { Row } from './Row.tsx';
 import { useEffect, useState, type ReactElement } from 'react';
 import { scenarioProgress, type ScenarioState } from '../../core/scenarios.ts';
 import type { JobView, Scenario } from '../api.ts';
@@ -39,7 +40,7 @@ function Details({ scenario, kibanaUrl }: { scenario: Scenario; kibanaUrl?: stri
       closePopover={() => setOpen(false)}
       panelStyle={{ maxWidth: 420 }}
       button={
-        <EuiButtonIcon iconType="info" aria-label={`What ${scenario.title} does`} onClick={() => setOpen((o) => !o)} />
+        <EuiButtonIcon iconType="info" color="text" aria-label={`What ${scenario.title} does`} onClick={() => setOpen((o) => !o)} />
       }
     >
       <EuiText size="s">
@@ -98,30 +99,27 @@ export function ScenarioCard({
   const withReason = (button: ReactElement) =>
     disabledReason ? <EuiToolTip content={disabledReason}>{button}</EuiToolTip> : button;
 
+  const summary = (
+    <EuiText size="s" color="subdued">
+      {scenario.summary}
+    </EuiText>
+  );
   return (
-    <EuiFlexGroup gutterSize="s" alignItems="center" responsive={false} wrap>
-      <EuiFlexItem grow={false} style={{ minWidth: 150 }}>
-        <EuiText size="s">
-          <strong>{scenario.title}</strong>
-        </EuiText>
-      </EuiFlexItem>
-      <EuiFlexItem grow={false}>
-        <Details scenario={scenario} kibanaUrl={kibanaUrl} />
-      </EuiFlexItem>
-      <EuiFlexItem grow={false}>
-        {state === 'broken' && <EuiBadge color="danger">Broken</EuiBadge>}
-        {working && <EuiBadge color="primary">Working…</EuiBadge>}
-      </EuiFlexItem>
-      <EuiFlexItem>
-        {(() => {
-          const summary = (
-            <EuiText size="s" color="subdued">
-              {scenario.summary}
-            </EuiText>
-          );
-          return working ? summary : <Waiting jobs={jobs} worktree={worktree} scenario={scenario} fallback={summary} />;
-        })()}
-      </EuiFlexItem>
+    <Row
+      name={scenario.title}
+      detail={working ? summary : <Waiting jobs={jobs} worktree={worktree} scenario={scenario} fallback={summary} />}
+      info={<Details scenario={scenario} kibanaUrl={kibanaUrl} />}
+    >
+      {state === 'broken' && (
+        <EuiFlexItem grow={false}>
+          <EuiBadge color="danger">Broken</EuiBadge>
+        </EuiFlexItem>
+      )}
+      {working && (
+        <EuiFlexItem grow={false}>
+          <EuiBadge color="primary">Working…</EuiBadge>
+        </EuiFlexItem>
+      )}
       <EuiFlexItem grow={false}>
         {withReason(
           <EuiButtonEmpty size="s" color="danger" onClick={onBreak} isDisabled={disabled}>
@@ -136,6 +134,6 @@ export function ScenarioCard({
           </EuiButtonEmpty>
         )}
       </EuiFlexItem>
-    </EuiFlexGroup>
+    </Row>
   );
 }

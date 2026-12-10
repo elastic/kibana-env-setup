@@ -265,16 +265,6 @@ case "$1" in
       docker ps -a "${filter[@]}" --filter "name=^/?fleet-server-${KIBANA_PORT}$" --format '{{.ID}}' 2>/dev/null | head -1
     }
 
-    _synth_find_package_policy() {
-      curl -s "$KIBANA_URL/api/fleet/package_policies?kuery=fleet-package-policies.package.name:synthetics&perPage=10" \
-        -H "kbn-xsrf: true" -u "$AUTH" 2>/dev/null | python3 -c "
-import sys, json
-data = json.load(sys.stdin)
-items = data.get('items', [])
-if items: print(items[0]['id'])
-" 2>/dev/null
-    }
-
     # ============================================================
     #  BREAK — inject Synthetics failure scenarios
     # ============================================================
@@ -310,48 +300,10 @@ if items: print(items[0]['id'])
           echo "   Restore: run-data synthetics fix fleet-degraded"
           ;;
 
-        policy-disabled)
-          echo "💥  Scenario: Package Policy Disabled (Monitor-Fleet Desync)"
-          local pp_id
-          pp_id=$(_synth_find_package_policy)
-          if [[ -z "$pp_id" ]]; then
-            echo "   ❌ No synthetics package policies found."
-            return 1
-          fi
-          echo "   Disabling package policy $pp_id via Fleet API..."
-          local pp_body
-          pp_body=$(curl -s "$KIBANA_URL/api/fleet/package_policies/$pp_id" \
-            -H "kbn-xsrf: true" -u "$AUTH" 2>/dev/null | python3 -c "
-import sys, json
-data = json.load(sys.stdin)
-item = data.get('item', data)
-item['enabled'] = False
-for k in ['revision', 'created_at', 'created_by', 'updated_at', 'updated_by',
-           'version', 'spaceIds', 'elasticsearch']:
-    item.pop(k, None)
-json.dump(item, sys.stdout)
-" 2>/dev/null)
-          if [[ -z "$pp_body" ]]; then
-            echo "   ❌ Failed to fetch package policy."
-            return 1
-          fi
-          local put_resp
-          put_resp=$(curl -s -X PUT "$KIBANA_URL/api/fleet/package_policies/$pp_id" \
-            -H "kbn-xsrf: true" -H "Content-Type: application/json" \
-            -H "elastic-api-version: 2023-10-31" \
-            -u "$AUTH" -d "$pp_body" 2>/dev/null)
-          if echo "$put_resp" | python3 -c "import sys,json; d=json.load(sys.stdin); assert 'item' in d" 2>/dev/null; then
-            echo "   ✅ Package policy $pp_id disabled. Monitor still shows enabled in Kibana."
-          else
-            echo "   ❌ Failed to disable: $(echo "$put_resp" | head -3)"
-          fi
-          echo "   Restore: run-data synthetics fix policy-disabled"
-          ;;
-
         all)
           echo "💥💥💥  CHAOS MODE — triggering all failure scenarios"
           echo ""
-          for s in agent-offline fleet-degraded policy-disabled; do
+          for s in agent-offline fleet-degraded; do
             echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
             _synth_break "$s"
             echo ""
@@ -363,7 +315,6 @@ json.dump(item, sys.stdout)
           echo "Available break scenarios:"
           echo "  agent-offline      Stop the synthetics agent container"
           echo "  fleet-degraded     Stop Fleet Server container"
-          echo "  policy-disabled    Disable Fleet package policy (monitor still enabled)"
           echo "  all                Trigger all scenarios (chaos mode)"
           [[ "$scenario" != "help" ]] && return 1
           ;;
@@ -417,43 +368,11 @@ json.dump(item, sys.stdout)
           fi
           ;;
 
-        policy-disabled)
-          echo "🔧  Fix: Package Policy Disabled"
-          echo "   Re-enabling disabled synthetics package policies..."
-          curl -s "$KIBANA_URL/api/fleet/package_policies?kuery=fleet-package-policies.package.name:synthetics&perPage=100" \
-            -H "kbn-xsrf: true" -u "$AUTH" 2>/dev/null | python3 -c "
-import sys, json
-data = json.load(sys.stdin)
-for item in data.get('items', []):
-    if not item.get('enabled', True):
-        print(item['id'])
-" 2>/dev/null | while read pp_id; do
-            local body
-            body=$(curl -s "$KIBANA_URL/api/fleet/package_policies/$pp_id" \
-              -H "kbn-xsrf: true" -u "$AUTH" 2>/dev/null | python3 -c "
-import sys, json
-data = json.load(sys.stdin)
-item = data.get('item', data)
-item['enabled'] = True
-for k in ['revision', 'created_at', 'created_by', 'updated_at', 'updated_by',
-           'version', 'spaceIds', 'elasticsearch']:
-    item.pop(k, None)
-json.dump(item, sys.stdout)
-" 2>/dev/null)
-            curl -s -X PUT "$KIBANA_URL/api/fleet/package_policies/$pp_id" \
-              -H "kbn-xsrf: true" -H "Content-Type: application/json" \
-              -H "elastic-api-version: 2023-10-31" \
-              -u "$AUTH" -d "$body" > /dev/null 2>&1
-            echo "   Re-enabled $pp_id"
-          done
-          echo "   ✅ Package policies re-enabled."
-          ;;
-
         all)
           echo "🔧🔧🔧  FULL RESTORE — fixing all scenarios"
           echo ""
-          # Order matters: fix policies first, then restart containers
-          for s in policy-disabled fleet-degraded agent-offline; do
+          # Fleet Server first, so the agent can check in as soon as it starts
+          for s in fleet-degraded agent-offline; do
             echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
             _synth_fix "$s"
             echo ""
@@ -465,7 +384,6 @@ json.dump(item, sys.stdout)
           echo "Available fix scenarios:"
           echo "  agent-offline      Restart stopped agent containers"
           echo "  fleet-degraded     Restart Fleet Server containers"
-          echo "  policy-disabled    Re-enable disabled package policies"
           echo "  public-locations   Migrate monitors off broken public locations (TLS/auth sync errors)"
           echo "  all                Fix everything"
           [[ "$scenario" != "help" ]] && return 1

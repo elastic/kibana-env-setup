@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  EuiButton,
+  EuiButtonEmpty,
   EuiCallOut,
-  EuiFieldText,
-  EuiFlexGrid,
+  EuiFieldSearch,
   EuiFlexGroup,
   EuiFlexItem,
-  EuiFormRow,
+  EuiFlyout,
+  EuiFlyoutBody,
+  EuiFlyoutHeader,
   EuiGlobalToastList,
   EuiHealth,
-  EuiHorizontalRule,
+  EuiNotificationBadge,
   EuiPageTemplate,
-  EuiPanel,
   EuiSelect,
   EuiSpacer,
   EuiText,
@@ -32,17 +32,51 @@ import type {
 } from './api.ts';
 import { scenarioState } from '../core/scenarios.ts';
 import { AgentBuilderPanel } from './components/AgentBuilderPanel.tsx';
+import { GET_STARTED_SETS, GetStarted, type GetStartedStep } from './components/GetStarted.tsx';
 import { JobPanel } from './components/JobPanel.tsx';
 import { NextSteps } from './components/NextSteps.tsx';
 import { ResourcesPanel } from './components/ResourcesPanel.tsx';
+import { RowList } from './components/Row.tsx';
 import { ScenarioCard } from './components/ScenarioCard.tsx';
-import { SetCard } from './components/SetCard.tsx';
+import { SetRow } from './components/SetRow.tsx';
 import { SyntheticsPanel } from './components/SyntheticsPanel.tsx';
 
 const JOB_POLL_MS = 3000;
 const SLOW_POLL_MS = 15000;
 
+/** One question per tab: what can I load, what can I break, is it working, how do I ask. */
+const TABS = [
+  { id: 'data', label: 'Get data' },
+  { id: 'break', label: 'Break and fix' },
+  { id: 'status', label: 'Status' },
+  { id: 'chat', label: 'Chat in Kibana' },
+] as const;
+type TabId = (typeof TABS)[number]['id'];
+
+const tabFromHash = (): TabId => {
+  const id = window.location.hash.slice(1);
+  return TABS.some((t) => t.id === id) ? (id as TabId) : 'data';
+};
+
+// Browser storage can be missing or throw (private windows): the page works without it.
+const DISMISS_KEY = 'hub.getStarted.dismissed';
+const readDismissed = () => {
+  try {
+    return localStorage.getItem(DISMISS_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+const writeDismissed = () => {
+  try {
+    localStorage.setItem(DISMISS_KEY, '1');
+  } catch {
+    /* fine */
+  }
+};
+
 export function App() {
+  const [tab, setTab] = useState<TabId>(tabFromHash);
   const [sets, setSets] = useState<StarterSet[]>([]);
   const [worktrees, setWorktrees] = useState<Worktree[]>([]);
   const [worktreeSteps, setWorktreeSteps] = useState<string[]>([]);
@@ -51,6 +85,7 @@ export function App() {
   const [recommendations, setRecommendations] = useState<Recommendation[] | null>(null);
   const [adviceSteps, setAdviceSteps] = useState<string[]>([]);
   const [jobs, setJobs] = useState<JobView[]>([]);
+  const [jobsOpen, setJobsOpen] = useState(false);
   const [resources, setResources] = useState<{ slos: SloStatus[]; rules: RuleStatus[]; nextSteps: string[] }>({
     slos: [],
     rules: [],
@@ -58,10 +93,21 @@ export function App() {
   });
   const [synthetics, setSynthetics] = useState<SyntheticsView>();
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
-  const [scenarioIntro, setScenarioIntro] = useState('');
   const [agentSetup, setAgentSetup] = useState<AgentBuilderResult>();
+  const [getStarted, setGetStarted] = useState<GetStartedStep[]>();
+  const [getStartedDismissed, setGetStartedDismissed] = useState(readDismissed);
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [toasts, setToasts] = useState<Toast[]>([]);
+
+  useEffect(() => {
+    const onHash = () => setTab(tabFromHash());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  const selectTab = (id: TabId) => {
+    setTab(id);
+    window.history.replaceState(null, '', `#${id}`);
+  };
 
   const toast = useCallback((title: string, color: Toast['color'], text?: string) => {
     setToasts((t) => [...t, { id: `${Date.now()}-${Math.random()}`, title, color, text }]);
@@ -100,14 +146,16 @@ export function App() {
     setResources(await api.resources(current.name));
   }, [current?.name, current?.kibanaUp]);
 
+  const loadSynthetics = useCallback(async () => {
+    if (!current?.kibanaUp) return setSynthetics(undefined);
+    setSynthetics(await api.synthetics(current.name));
+  }, [current?.name, current?.kibanaUp]);
+
   useEffect(() => {
     api.sets().then((r) => setSets(r.sets)).catch((e) => toast('Could not load the starter sets', 'danger', e.message));
     api
       .scenarios()
-      .then((r) => {
-        setScenarios(r.scenarios);
-        setScenarioIntro(r.nextSteps[0] ?? '');
-      })
+      .then((r) => setScenarios(r.scenarios))
       .catch((e) => toast('Could not load the failure scenarios', 'danger', e.message));
     loadWorktrees().catch((e) => toast('Could not list worktrees', 'danger', e.message));
     const slow = setInterval(() => loadWorktrees().catch(() => {}), SLOW_POLL_MS);
@@ -126,16 +174,14 @@ export function App() {
     return () => clearInterval(timer);
   }, [loadResources]);
 
-  const loadSynthetics = useCallback(async () => {
-    if (!current?.kibanaUp) return setSynthetics(undefined);
-    setSynthetics(await api.synthetics(current.name));
-  }, [current?.name, current?.kibanaUp]);
-
   useEffect(() => {
     loadSynthetics().catch(() => {});
     const timer = setInterval(() => loadSynthetics().catch(() => {}), SLOW_POLL_MS);
     return () => clearInterval(timer);
   }, [loadSynthetics]);
+
+  // Results belong to one worktree: switching clears what was shown for another.
+  useEffect(() => setGetStarted(undefined), [selected]);
 
   const recommended = useMemo(() => new Set((recommendations ?? []).slice(0, 1).map((r) => r.id)), [recommendations]);
   const runningKey = (setId: string) => `${setId}@${selected}`;
@@ -146,13 +192,12 @@ export function App() {
     job.scenario
       ? `${job.scenario.action === 'break' ? 'Break' : 'Fix'}: ${scenarios.find((s) => s.id === job.scenario!.id)?.title ?? job.scenario.id}`
       : setTitle(job.setId);
+  const runningJobs = jobs.filter((j) => j.status === 'running').length;
 
   const runScenario = (scenario: Scenario, action: 'break' | 'fix') =>
     withBusy(`scenario-${scenario.id}`, async () => {
       const result =
-        action === 'break'
-          ? await api.breakScenario(scenario.id, selected)
-          : await api.fixScenario(scenario.id, selected);
+        action === 'break' ? await api.breakScenario(scenario.id, selected) : await api.fixScenario(scenario.id, selected);
       toast(
         result.started ? `${scenario.title}: ${action} started` : `${scenario.title} could not ${action}`,
         result.started ? 'success' : 'warning',
@@ -179,138 +224,167 @@ export function App() {
       setAdviceSteps(result.nextSteps);
     });
 
+  const setupAgent = () =>
+    withBusy('agentBuilder', async () => {
+      if (!current) return;
+      setAgentSetup(await api.setupAgentBuilder(current.name));
+    });
+
+  /** Both SLO sets, then the Kibana chat. Each step reuses what is already running or set up. */
+  const startGetStarted = async () => {
+    if (!current) return;
+    const worktree = current.name;
+    const steps: GetStartedStep[] = [
+      ...GET_STARTED_SETS.map((id) => ({ label: id, status: 'pending' as const })),
+      { label: 'Kibana chat', status: 'pending' },
+    ];
+    const update = (i: number, status: GetStartedStep['status']) => {
+      steps[i] = { ...steps[i], status };
+      setGetStarted([...steps]);
+    };
+    setGetStarted([...steps]);
+    try {
+      for (const [i, setId] of GET_STARTED_SETS.entries()) {
+        update(i, 'running');
+        if (!isRunning(setId)) {
+          const result = await api.run(setId, worktree);
+          if (!result.started) {
+            update(i, 'failed');
+            toast(`${setId} could not start`, 'warning', result.nextSteps.join(' '));
+            return;
+          }
+        }
+        update(i, 'done');
+      }
+      await loadJobs();
+      const chat = GET_STARTED_SETS.length;
+      update(chat, 'running');
+      setAgentSetup(await api.setupAgentBuilder(worktree));
+      update(chat, 'done');
+    } catch (error) {
+      const i = steps.findIndex((s) => s.status === 'running');
+      if (i >= 0) update(i, 'failed');
+      toast('Get started stopped', 'danger', (error as Error).message);
+    }
+  };
+
   const disabledReason = !current
     ? 'Pick a worktree first.'
     : !current.kibanaUp
       ? `Kibana is not running in ${current.name}. Start it with ~/dev-start.sh first.`
       : undefined;
 
-  const sortedJobs = [...jobs].reverse();
+  const agentResult = agentSetup?.worktree === current?.name ? agentSetup : undefined;
+  const syntheticsHere = synthetics?.worktree === current?.name ? synthetics : undefined;
 
   return (
-    <EuiPageTemplate restrictWidth={1200} panelled={false}>
+    <EuiPageTemplate restrictWidth={1100} panelled={false}>
       <EuiPageTemplate.Header
         iconType="logoObservability"
         pageTitle="Kibana data hub"
-        description="Ready-made test data for your local Kibana. Pick what you are working on, run it, and open it in Kibana."
+        tabs={TABS.map((t) => ({ label: t.label, isSelected: tab === t.id, onClick: () => selectTab(t.id) }))}
         rightSideItems={[
-          <EuiFormRow label="Kibana worktree" key="wt" display="rowCompressed">
-            <EuiSelect
-              compressed
-              value={selected}
-              onChange={(e) => setSelected(e.target.value)}
-              options={worktrees.map((w) => ({
-                value: w.name,
-                text: `${w.name} (:${w.kibanaPort}) ${w.kibanaUp ? '● up' : '○ down'}${w.isRemote ? ' · remote' : ''}${w.isServerless ? ' · serverless' : ''}`,
-              }))}
-            />
-          </EuiFormRow>,
+          <EuiButtonEmpty key="jobs" size="s" iconType="clock" onClick={() => setJobsOpen(true)}>
+            Jobs{' '}
+            {runningJobs > 0 && <EuiNotificationBadge color="subdued">{runningJobs}</EuiNotificationBadge>}
+          </EuiButtonEmpty>,
+          current ? (
+            <EuiHealth key="kibana" color={current.kibanaUp ? 'success' : 'subdued'}>
+              {current.kibanaUp ? (
+                <a href={current.kibanaUrl} target="_blank" rel="noreferrer">
+                  Kibana up
+                </a>
+              ) : (
+                'Kibana down'
+              )}
+            </EuiHealth>
+          ) : (
+            <span key="kibana" />
+          ),
+          <EuiSelect
+            key="wt"
+            compressed
+            aria-label="Kibana worktree"
+            value={selected}
+            onChange={(e) => setSelected(e.target.value)}
+            options={worktrees.map((w) => ({
+              value: w.name,
+              text: `${w.name} :${w.kibanaPort}${w.kibanaUp ? '' : ' (down)'}${w.isRemote ? ' · remote' : ''}${w.isServerless ? ' · serverless' : ''}`,
+            }))}
+          />,
         ]}
       />
 
       <EuiPageTemplate.Section>
-        {current && (
-          <EuiHealth color={current.kibanaUp ? 'success' : 'subdued'}>
-            {current.kibanaUp ? (
-              <>
-                Kibana is up at <a href={current.kibanaUrl} target="_blank" rel="noreferrer">{current.kibanaUrl}</a>
-              </>
-            ) : (
-              `Kibana is not running in ${current.name}`
-            )}
-          </EuiHealth>
-        )}
         {!worktrees.some((w) => w.kibanaUp) && worktrees.length > 0 && (
           <>
-            <EuiSpacer size="m" />
-            <EuiCallOut title="No Kibana is running" color="warning" iconType="warning">
+            <EuiCallOut size="s" title="No Kibana is running" color="warning" iconType="warning">
               <NextSteps steps={worktreeSteps} />
             </EuiCallOut>
+            <EuiSpacer size="m" />
           </>
         )}
 
-        <EuiSpacer size="l" />
-        <EuiTitle size="s">
-          <h2>What are you working on?</h2>
-        </EuiTitle>
-        <EuiSpacer size="s" />
-        <EuiFlexGroup gutterSize="s" responsive={false}>
-          <EuiFlexItem>
-            <EuiFieldText
+        {tab === 'data' && (
+          <>
+            {!getStartedDismissed && (
+              <>
+                <GetStarted
+                  steps={getStarted}
+                  chatUrl={agentResult?.url}
+                  disabledReason={disabledReason}
+                  onStart={startGetStarted}
+                  onDismiss={() => {
+                    writeDismissed();
+                    setGetStartedDismissed(true);
+                  }}
+                />
+                <EuiSpacer size="m" />
+              </>
+            )}
+            <EuiFieldSearch
               fullWidth
-              placeholder='For example "SLO burn rate alerts", "private locations", "service map"'
+              placeholder="What are you working on? Try “SLO burn rate alerts”"
               value={useCase}
-              onChange={(e) => setUseCase(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && useCase.trim().length >= 3) askAdvisor();
+              isLoading={busy.recommend}
+              onChange={(e) => {
+                setUseCase(e.target.value);
+                if (!e.target.value) setRecommendations(null);
+              }}
+              onSearch={(value) => {
+                if (value.trim().length >= 3) askAdvisor();
               }}
               aria-label="Describe what you are working on"
             />
-          </EuiFlexItem>
-          <EuiFlexItem grow={false}>
-            <EuiButton
-              iconType="sparkles"
-              isDisabled={useCase.trim().length < 3}
-              isLoading={busy.recommend}
-              onClick={askAdvisor}
-            >
-              Recommend
-            </EuiButton>
-          </EuiFlexItem>
-        </EuiFlexGroup>
-        {recommendations && (
-          <>
-            <EuiSpacer size="s" />
-            <EuiCallOut
-              size="s"
-              color={recommendations.length ? 'primary' : 'warning'}
-              iconType={recommendations.length ? 'sparkles' : 'info'}
-              title={
-                recommendations.length
-                  ? `Best match: ${recommendations[0].title}`
-                  : 'No starter set fits that description'
-              }
-            >
-              <NextSteps steps={adviceSteps} />
-            </EuiCallOut>
+            {recommendations && recommendations.length === 0 && (
+              <>
+                <EuiSpacer size="s" />
+                <EuiCallOut size="s" color="warning" iconType="info" title="No starter set fits that description">
+                  <NextSteps steps={adviceSteps} />
+                </EuiCallOut>
+              </>
+            )}
+            <RowList title="Starter sets">
+              {sets.map((set) => (
+                <SetRow
+                  key={set.id}
+                  set={set}
+                  recommended={recommended.has(set.id)}
+                  disabledReason={disabledReason}
+                  running={Boolean(busy[runningKey(set.id)]) || isRunning(set.id)}
+                  onRun={() => run(set.id)}
+                />
+              ))}
+            </RowList>
           </>
         )}
 
-        <EuiSpacer size="l" />
-        <EuiTitle size="s">
-          <h2>Starter sets</h2>
-        </EuiTitle>
-        <EuiSpacer size="s" />
-        <EuiFlexGrid columns={2} gutterSize="m">
-          {sets.map((set) => (
-            <EuiFlexItem key={set.id}>
-              <SetCard
-                set={set}
-                recommended={recommended.has(set.id)}
-                disabledReason={disabledReason}
-                running={Boolean(busy[runningKey(set.id)]) || isRunning(set.id)}
-                onRun={() => run(set.id)}
-              />
-            </EuiFlexItem>
-          ))}
-        </EuiFlexGrid>
-
-        {scenarios.length > 0 && (
+        {tab === 'break' && (
           <>
-            <EuiSpacer size="xl" />
-            <EuiTitle size="s">
-              <h2>Failure scenarios</h2>
-            </EuiTitle>
-            <EuiSpacer size="xs" />
-            <EuiText size="s" color="subdued">
-              <p>{scenarioIntro}</p>
-            </EuiText>
-            <EuiSpacer size="s" />
-            <EuiPanel hasBorder paddingSize="l">
-              {scenarios.map((scenario, i) => (
-                <div key={scenario.id}>
-                  {i > 0 && <EuiHorizontalRule margin="xs" />}
+            <RowList title="Failure scenarios">
+              {scenarios.map((scenario) => (
                   <ScenarioCard
+                    key={scenario.id}
                     scenario={scenario}
                     state={scenarioState(jobs, selected, scenario.id)}
                     jobs={jobs}
@@ -320,76 +394,38 @@ export function App() {
                     onBreak={() => runScenario(scenario, 'break')}
                     onFix={() => runScenario(scenario, 'fix')}
                   />
-                </div>
               ))}
-            </EuiPanel>
-          </>
-        )}
-
-        {current?.kibanaUp && (
-          <>
-            <EuiSpacer size="m" />
-            <SyntheticsPanel
-              worktree={current.name}
-              kibanaUrl={current.kibanaUrl}
-              status={synthetics?.worktree === current.name ? synthetics : undefined}
-              busy={Boolean(busy.synthetics)}
-              onRefresh={() => withBusy('synthetics', loadSynthetics)}
-            />
-          </>
-        )}
-
-        <EuiSpacer size="xl" />
-        <EuiTitle size="s">
-          <h2>Jobs</h2>
-        </EuiTitle>
-        <EuiSpacer size="s" />
-        {sortedJobs.length === 0 ? (
-          <EuiText size="s" color="subdued">
-            <p>Nothing running yet. Run a starter set above; its progress and next steps show up here.</p>
-          </EuiText>
-        ) : (
-          <EuiFlexGroup direction="column" gutterSize="s">
-            {sortedJobs.map((job) => (
-              <EuiFlexItem key={job.id}>
-                <JobPanel
-                  job={job}
-                  setTitle={jobTitle(job)}
-                  stopping={Boolean(busy[`stop-${job.id}`])}
-                  onStop={() =>
-                    withBusy(`stop-${job.id}`, async () => {
-                      await api.stop(job.id);
-                      await loadJobs();
-                    })
-                  }
+            </RowList>
+            {current?.kibanaUp && (
+              <>
+                <EuiSpacer size="l" />
+                <SyntheticsPanel
+                  worktree={current.name}
+                  kibanaUrl={current.kibanaUrl}
+                  status={syntheticsHere}
+                  busy={Boolean(busy.synthetics)}
+                  onRefresh={() => withBusy('synthetics', loadSynthetics)}
                 />
-              </EuiFlexItem>
-            ))}
-          </EuiFlexGroup>
+              </>
+            )}
+          </>
         )}
 
-        {current?.kibanaUp && (
-          <>
-            <EuiSpacer size="xl" />
-            <AgentBuilderPanel
-              worktree={current.name}
-              result={agentSetup?.worktree === current.name ? agentSetup : undefined}
-              busy={Boolean(busy.agentBuilder)}
-              onSetup={() =>
-                withBusy('agentBuilder', async () => {
-                  setAgentSetup(await api.setupAgentBuilder(current.name));
-                })
-              }
-            />
-            <EuiSpacer size="xl" />
+        {tab === 'status' &&
+          (current?.kibanaUp ? (
             <ResourcesPanel
               worktree={current.name}
+              kibanaUrl={current.kibanaUrl}
               slos={resources.slos}
               rules={resources.rules}
-              nextSteps={resources.nextSteps}
+              synthetics={syntheticsHere}
               resettableSets={sets.filter((s) => s.dataReset && !s.dataReset.sharedWith.some((other) => other < s.id))}
               busy={Boolean(busy.resources)}
-              onRefresh={() => withBusy('resources', loadResources)}
+              onRefresh={() =>
+                withBusy('resources', async () => {
+                  await Promise.all([loadResources(), loadSynthetics()]);
+                })
+              }
               onCleanup={() =>
                 withBusy('resources', async () => {
                   const result = await api.cleanup(current.name);
@@ -408,9 +444,60 @@ export function App() {
                 })
               }
             />
-          </>
-        )}
+          ) : (
+            <EuiText size="s" color="subdued">
+              <p>{disabledReason}</p>
+            </EuiText>
+          ))}
+
+        {tab === 'chat' &&
+          (current?.kibanaUp ? (
+            <AgentBuilderPanel worktree={current.name} result={agentResult} busy={Boolean(busy.agentBuilder)} onSetup={setupAgent} />
+          ) : (
+            <EuiText size="s" color="subdued">
+              <p>{disabledReason}</p>
+            </EuiText>
+          ))}
       </EuiPageTemplate.Section>
+
+      {jobsOpen && (
+        <EuiFlyout ownFocus size="m" onClose={() => setJobsOpen(false)} aria-labelledby="jobs-title">
+          <EuiFlyoutHeader hasBorder>
+            <EuiFlexGroup alignItems="center" responsive={false}>
+              <EuiFlexItem>
+                <EuiTitle size="s">
+                  <h2 id="jobs-title">Jobs</h2>
+                </EuiTitle>
+              </EuiFlexItem>
+            </EuiFlexGroup>
+          </EuiFlyoutHeader>
+          <EuiFlyoutBody>
+            {jobs.length === 0 ? (
+              <EuiText size="s" color="subdued">
+                <p>Nothing has run yet. Run a starter set and its progress shows up here.</p>
+              </EuiText>
+            ) : (
+              <EuiFlexGroup direction="column" gutterSize="s">
+                {[...jobs].reverse().map((job) => (
+                  <EuiFlexItem key={job.id}>
+                    <JobPanel
+                      job={job}
+                      setTitle={jobTitle(job)}
+                      stopping={Boolean(busy[`stop-${job.id}`])}
+                      onStop={() =>
+                        withBusy(`stop-${job.id}`, async () => {
+                          await api.stop(job.id);
+                          await loadJobs();
+                        })
+                      }
+                    />
+                  </EuiFlexItem>
+                ))}
+              </EuiFlexGroup>
+            )}
+          </EuiFlyoutBody>
+        </EuiFlyout>
+      )}
 
       <EuiGlobalToastList
         toasts={toasts}

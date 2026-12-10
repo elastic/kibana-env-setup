@@ -328,7 +328,6 @@ Available scenarios:
 |----------|-------------|------------|
 | `agent-offline` | Stops synthetics agent Docker container | Restarts stopped agent containers |
 | `fleet-degraded` | Stops Fleet Server container | Restarts Fleet Server containers |
-| `policy-disabled` | Disables Fleet package policy (monitor still enabled) | Re-enables disabled package policies |
 
 Prerequisites: a working Synthetics setup with at least 1 private location,
 1 enrolled agent, and 1-2 monitors. Run `run-data synthetics` first to provision.
