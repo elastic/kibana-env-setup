@@ -22,7 +22,16 @@ npm install
 npm start
 ```
 
-Then open `http://localhost:7801/`. Pick your worktree in the top right (running ones are marked ● up) and either describe what you are working on or pick a set. Press Ctrl-C to stop. That also stops any running ingestion.
+Then open `http://localhost:7801/` and pick your worktree in the top right. The page has four tabs, one question each:
+
+| Tab | Answers |
+|---|---|
+| **Get data** | What can I load? Describe what you are working on, or pick a starter set and press Run. |
+| **Break and fix** | What can I break? The failure scenarios, and one row per Synthetics private location. |
+| **Status** | Is it working? One line each for SLOs, alerts and Synthetics, with links into Kibana. Clean up and reset live here too. |
+| **Chat in Kibana** | How do I ask? Sets up Kibana's agent and lists prompts to copy. |
+
+First visit? Press **Get started** on the Get data tab: it runs `slo-healthy` and `slo-burning` and sets up the Kibana chat in one go. Each row's ⓘ has the details, and **Jobs** in the header shows progress and logs. Press Ctrl-C to stop the hub. That also stops any running ingestion.
 
 Use another port with `HUB_PORT=7900 npm start`. **Restart the hub after every code change or `git pull`:** it loads its code at start.
 
@@ -47,29 +56,28 @@ Notes:
 
 Break something on purpose to see how Kibana shows it, then fix it. Each one only touches this worktree's containers.
 
-- **agent-offline** stops the Synthetics Elastic Agent (`elastic-agent-<kibana port>`). Fleet marks the agent Offline after about 5 minutes, and the monitors turn Stale.
+- **agent-offline** stops the Synthetics Elastic Agent (`elastic-agent-<kibana port>`). Fleet marks the agent Offline after about 5 minutes, and the monitors turn Stale after about 15. (If the agent has been off for longer than the page's time range, Synthetics shows them as Pending instead: no run in the range at all.)
 - **fleet-degraded** stops Fleet Server (`fleet-server-<kibana port>`). Fleet shows the agents Offline because they check in through Fleet Server, but the agent container keeps running its last configuration and sending results; new or changed monitors do not reach it.
 
 How to use them:
 
-
-- On the page: press Break or Fix on the scenario card, and watch the Synthetics panel.
+- On the page: open **Break and fix**, press Break or Fix on the scenario's row, and watch the private location row below. After Break, the row says when Kibana should show it (about 5 minutes).
 - In Claude: ask, for example, "break the Synthetics agent", "how are my monitors?" or "fix it" (`break_scenario`, `synthetics_status`, `fix_scenario`).
 - In Kibana's Agent Builder: the same questions work once you press the setup button again (it imports the new tools). Turn on "Require user confirmation" for `break_scenario` if you want Kibana to ask first.
 
 ## Chat with the hub inside Kibana (Agent Builder)
 
-With Kibana running, press **Set up Agent Builder in `<worktree>`** on the hub page. It creates:
+With Kibana running, open the **Chat in Kibana** tab and press **Set up** (or use Get started). It creates:
 
 - a connector named `kibana-data-hub-<worktree>` that points at the hub,
 - the hub's tools, imported with the prefix `data_hub.`,
 - an agent called **Kibana Data Hub** that has those tools.
 
-Then use the **Chat with the agent** link, or pick the agent in Agent Builder. Not sure what to ask? The page lists a few prompts you can copy, and the agent offers them when you say "hi".
+Then press **Open chat**, or pick the agent in Agent Builder. Not sure what to ask? The tab lists prompts you can copy, and the agent offers them when you say "hi".
 
 Good to know:
 
-- **Safe to press again.** It repairs what is missing (for example tools you deleted in Kibana, which silently detaches them from the agent) and never duplicates.
+- **Safe to press again** ("Set up again"). It repairs what is missing (for example tools you deleted in Kibana, which silently detaches them from the agent) and never duplicates.
 - **One connector per worktree.** The worktree is in the connector's URL, so the agent never has to guess which Kibana it is in. If two worktrees share one Elasticsearch, they also share saved objects, so setting up the second one overwrites the first one's agent.
 - **The hub must be running** when you chat. After a hub restart, refresh the Kibana page. If the agent still says "no valid session", press the setup button again.
 - **Confirmation prompts.** In the agent's tool settings, turn on "Require user confirmation" for `cleanup_resources`. Leave it off for `reset_data`: the hub's own preview already explains what would be deleted (including other sets' data) and asks first, so Kibana's extra prompt would only ask a second time without more detail.
@@ -87,7 +95,7 @@ Plain `/mcp` works when exactly one Kibana is running. With several, the tools a
 
 ## Starting fresh
 
-In this order, from the page's resources panel, the agent, or Claude:
+In this order, from the page (Jobs, then the Status tab), the agent, or Claude:
 
 1. Stop the running jobs.
 2. **Clean up** the hub's SLOs and rules.
@@ -111,7 +119,7 @@ npm test
 
 - `core/`: no web code. The catalog of sets (as data), the advisor (keyword match, no LLM), SLO and rule handling, the Agent Builder setup, and the "next steps" text every result carries.
 - `server/`: one service layer with everything the hub can do. The MCP tools and the web API are thin wrappers around it.
-- `ui/`: React and EUI, bundled by esbuild when you run `npm start`.
+- `ui/`: React and EUI, bundled by esbuild when you run `npm start`. Every list is built from one row component (`ui/components/Row.tsx`): name, a few words, actions, details behind ⓘ. Keep it that way: the page answers "is it working, and what do I do", and leaves the detail to Kibana.
 - Every name the hub writes into Kibana (MCP server, tool prefix, agent id and name) is in `core/names.ts`.
 
-To add a starter set, add an entry to `core/catalog.ts` with the `run-data.sh` arguments, what the data contains in plain words, what to try next, and (optionally) the SLO it should create.
+To add a starter set, add an entry to `core/catalog.ts` with the `run-data.sh` arguments, a `tagline` of five words or fewer (a test checks it), what the data contains in plain words, what to try next, and (optionally) the SLO it should create.

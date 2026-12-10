@@ -10,7 +10,6 @@ import {
   EuiFlyoutHeader,
   EuiGlobalToastList,
   EuiHealth,
-  EuiNotificationBadge,
   EuiPageTemplate,
   EuiSelect,
   EuiSpacer,
@@ -285,8 +284,8 @@ export function App() {
         tabs={TABS.map((t) => ({ label: t.label, isSelected: tab === t.id, onClick: () => selectTab(t.id) }))}
         rightSideItems={[
           <EuiButtonEmpty key="jobs" size="s" iconType="clock" onClick={() => setJobsOpen(true)}>
-            Jobs{' '}
-            {runningJobs > 0 && <EuiNotificationBadge color="subdued">{runningJobs}</EuiNotificationBadge>}
+            {/* The count is running jobs only, so say so: a bare number reads as the total. */}
+            {runningJobs > 0 ? `Jobs · ${runningJobs} running` : 'Jobs'}
           </EuiButtonEmpty>,
           current ? (
             <EuiHealth key="kibana" color={current.kibanaUp ? 'success' : 'subdued'}>
