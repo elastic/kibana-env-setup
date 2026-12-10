@@ -26,7 +26,7 @@
 #      help                                   show help
 #
 #  FILES:
-#    ~/bin/kbn-start.sh        helper script (must be installed first)
+#    kbn-start.sh              helper script, found next to this script (no install step)
 #    ~/.kibana-dev-state       auto-managed state file (feat branch + dir)
 #
 #  GENERATED PER WORKTREE:
@@ -35,19 +35,17 @@
 #
 #  WINDOWS PER SESSION (full):
 #    0: servers   [left: ES+bootstrap  |  right: Kibana (auto-started)]
-#    1: cursor    [left: cursor-agent  |  right: spare shell]
-#    2: scripts   [left: synthetics    |  middle: SLO data  |  right: APM data]
-#    3: git       [single pane]
-#    4: editor    [single pane — vim, /etc/hosts, config files]
-#    5: checks    [top-left: eslint | top-right: type check | bottom: jest]
-#    6: ftr       [left: ftr server    |  right: ftr runner]
+#    1: scripts   [left: synthetics    |  middle: SLO data  |  right: APM data]
+#    2: git       [single pane]
+#    3: editor    [single pane — vim, /etc/hosts, config files]
+#    4: checks    [top-left: eslint | top-right: type check | bottom: jest]
+#    5: ftr       [left: ftr server    |  right: ftr runner]
 #
 #  WINDOWS PER SESSION (lightweight):
 #    0: servers   [left: ES+bootstrap  |  right: Kibana (auto-started)]
-#    1: cursor    [left: cursor-agent  |  right: spare shell]
-#    2: scripts   [left: synthetics    |  middle: SLO data  |  right: APM data]
-#    3: git       [single pane]
-#    4: editor    [single pane]
+#    1: scripts   [left: synthetics    |  middle: SLO data  |  right: APM data]
+#    2: git       [single pane]
+#    3: editor    [single pane]
 # ============================================================
 
 # ── CONFIG ────────────────────────────────────────────────
@@ -55,12 +53,16 @@
 KIBANA_DEV_CONF="$HOME/.kibana-dev.conf"
 [[ -f "$KIBANA_DEV_CONF" ]] && source "$KIBANA_DEV_CONF"
 
-# Paths (defaults apply only if not set by user config)
-KIBANA_MAIN_DIR="${KIBANA_MAIN_DIR:-$HOME/Documents/Development/kibana}"
-WORKTREE_BASE="${WORKTREE_BASE:-$HOME/Documents/Development/worktrees}"
-ES_DATA_BASE="${ES_DATA_BASE:-$HOME/Documents/Development/es_data}"
+# Paths (defaults apply only if not set by user config). DEV_ROOT is the one folder the
+# defaults hang off; set it in ~/.kibana-dev.conf to move them all at once.
+DEV_ROOT="${DEV_ROOT:-$HOME/Documents/Development}"
+KIBANA_MAIN_DIR="${KIBANA_MAIN_DIR:-$DEV_ROOT/kibana}"
+WORKTREE_BASE="${WORKTREE_BASE:-$DEV_ROOT/worktrees}"
+ES_DATA_BASE="${ES_DATA_BASE:-$DEV_ROOT/es_data}"
 STATE_FILE="${STATE_FILE:-$HOME/.kibana-dev-state}"
-KBN_START="${KBN_START:-$HOME/bin/kbn-start.sh}"
+# The helper scripts live next to this one. ${0:A:h} is this script's real folder, also when
+# it is started through a symlink, so nothing has to be installed or linked into ~/bin.
+KBN_START="${KBN_START:-${0:A:h}/kbn-start.sh}"
 REMOTE_ES_CONFIG="${REMOTE_ES_CONFIG:-$HOME/.kibana-remote-es.yml}"
 OBLT_CLUSTER_NAME="${OBLT_CLUSTER_NAME:-}"
 # Use `edge-oblt` (not `edge-lite-oblt`) as the CCS remote: edge-oblt ships with
@@ -427,26 +429,7 @@ setup_servers_window() {
     Enter
 }
 
-# cursor window: left pane = cursor-agent (~60%), right pane = spare shell (~40%)
-setup_cursor_window() {
-  local session="$1" dir="$2"
-
-  tmux new-window -t "$session" -n "cursor" -c "$dir"
-
-  # Split: left gets ~60% of width
-  tmux split-window -h -p 40 -c "$dir" -t "${session}:cursor"
-
-  # Left pane: cursor-agent
-  tmux send-keys -t "${session}:cursor.0" "cd $dir" Enter
-
-  # Right pane: spare shell
-  tmux send-keys -t "${session}:cursor.1" "cd $dir" Enter
-
-  # Focus left (cursor-agent)
-  tmux select-pane -t "${session}:cursor.0"
-}
-
-# Full session: all 7 windows
+# Full session: all 6 windows
 build_kibana_session() {
   local session="$1" dir="$2" kibana_port="$3" es_port="$4" host="$5" data_folder="$6"
 
@@ -454,10 +437,7 @@ build_kibana_session() {
   tmux rename-window -t "${session}:0" "servers"
   setup_servers_window "$session" "$dir" "$kibana_port" "$es_port" "$host" "$data_folder"
 
-  # 1: cursor [left: cursor-agent | right: spare shell]
-  setup_cursor_window "$session" "$dir"
-
-  # 2: scripts
+  # 1: scripts
   tmux new-window -t "$session" -n "scripts" -c "$dir"
   tmux split-window -h -c "$dir" -t "${session}:scripts"
   tmux split-window -h -c "$dir" -t "${session}:scripts.1"
@@ -469,15 +449,15 @@ build_kibana_session() {
   tmux send-keys -t "${session}:scripts.2" "$RUN_DATA apm"
   tmux select-pane -t "${session}:scripts.0"
 
-  # 3: git
+  # 2: git
   tmux new-window -t "$session" -n "git" -c "$dir"
   tmux send-keys -t "${session}:git" "cd $dir && git status" Enter
 
-  # 4: editor (vim, single pane)
+  # 3: editor (vim, single pane)
   tmux new-window -t "$session" -n "editor" -c "$dir"
   tmux send-keys -t "${session}:editor" "cd $dir" Enter
 
-  # 5: checks [top-left: eslint | top-right: type check | bottom: jest]
+  # 4: checks [top-left: eslint | top-right: type check | bottom: jest]
   tmux new-window -t "$session" -n "checks" -c "$dir"
   tmux split-window -v -c "$dir" -t "${session}:checks"          # pane 1: bottom (jest)
   tmux split-window -h -c "$dir" -t "${session}:checks.0"        # pane 2: top-right (type check)
@@ -486,7 +466,7 @@ build_kibana_session() {
   tmux send-keys -t "${session}:checks.1" "$RUN_CHECKS jest"
   tmux select-pane -t "${session}:checks.0"
 
-  # 6: ftr [left: ftr server | right: ftr runner]
+  # 5: ftr [left: ftr server | right: ftr runner]
   tmux new-window -t "$session" -n "ftr" -c "$dir"
   tmux split-window -h -c "$dir" -t "${session}:ftr"
   local pm
@@ -498,7 +478,7 @@ build_kibana_session() {
   tmux select-window -t "${session}:servers"
 }
 
-# Lightweight session: 5 windows
+# Lightweight session: 4 windows
 build_lightweight_session() {
   local session="$1" dir="$2" kibana_port="$3" es_port="$4" host="$5" data_folder="$6"
 
@@ -506,10 +486,7 @@ build_lightweight_session() {
   tmux rename-window -t "${session}:0" "servers"
   setup_servers_window "$session" "$dir" "$kibana_port" "$es_port" "$host" "$data_folder"
 
-  # 1: cursor [left: cursor-agent | right: spare shell]
-  setup_cursor_window "$session" "$dir"
-
-  # 2: scripts
+  # 1: scripts
   tmux new-window -t "$session" -n "scripts" -c "$dir"
   tmux split-window -h -c "$dir" -t "${session}:scripts"
   tmux split-window -h -c "$dir" -t "${session}:scripts.1"
@@ -521,11 +498,11 @@ build_lightweight_session() {
   tmux send-keys -t "${session}:scripts.2" "$RUN_DATA apm"
   tmux select-pane -t "${session}:scripts.0"
 
-  # 3: git
+  # 2: git
   tmux new-window -t "$session" -n "git" -c "$dir"
   tmux send-keys -t "${session}:git" "cd $dir && git status" Enter
 
-  # 4: editor
+  # 3: editor
   tmux new-window -t "$session" -n "editor" -c "$dir"
   tmux send-keys -t "${session}:editor" "cd $dir" Enter
 
@@ -688,54 +665,18 @@ EOF
   mkdir -p "$input_esdata" 2>/dev/null && \
     echo "${GREEN}✓${NC} ES data directory ready: $input_esdata" || true
 
-  # ── Set up symlinks ────────────────────────────────────
-  echo ""
-  echo "${BOLD}Symlinks${NC}"
+  # The scripts find each other in this folder, so nothing is installed or linked.
   local script_dir="${0:A:h}"
-
-  # kbn-start.sh → ~/bin/
-  mkdir -p "$HOME/bin"
-  if [[ -L "$HOME/bin/kbn-start.sh" ]]; then
-    echo "  ${GREEN}✓${NC} ~/bin/kbn-start.sh already linked"
-  elif [[ -f "$script_dir/kbn-start.sh" ]]; then
-    ln -s "$script_dir/kbn-start.sh" "$HOME/bin/kbn-start.sh"
-    chmod +x "$script_dir/kbn-start.sh"
-    echo "  ${GREEN}✓${NC} ~/bin/kbn-start.sh → $script_dir/kbn-start.sh"
-  fi
-
-  # run-checks → ~/bin/
-  if [[ -L "$HOME/bin/run-checks" ]]; then
-    echo "  ${GREEN}✓${NC} ~/bin/run-checks already linked"
-  elif [[ -f "$script_dir/run-checks.sh" ]]; then
-    ln -s "$script_dir/run-checks.sh" "$HOME/bin/run-checks"
-    chmod +x "$script_dir/run-checks.sh"
-    echo "  ${GREEN}✓${NC} ~/bin/run-checks → $script_dir/run-checks.sh"
-  fi
-
-  # run-data → ~/bin/
-  if [[ -L "$HOME/bin/run-data" ]]; then
-    echo "  ${GREEN}✓${NC} ~/bin/run-data already linked"
-  elif [[ -f "$script_dir/run-data.sh" ]]; then
-    ln -s "$script_dir/run-data.sh" "$HOME/bin/run-data"
-    chmod +x "$script_dir/run-data.sh"
-    echo "  ${GREEN}✓${NC} ~/bin/run-data → $script_dir/run-data.sh"
-  fi
-
-  # dev-start.sh → ~/
-  if [[ -L "$HOME/dev-start.sh" ]]; then
-    echo "  ${GREEN}✓${NC} ~/dev-start.sh already linked"
-  elif [[ -f "$script_dir/dev-start.sh" ]]; then
-    ln -s "$script_dir/dev-start.sh" "$HOME/dev-start.sh"
-    chmod +x "$script_dir/dev-start.sh"
-    echo "  ${GREEN}✓${NC} ~/dev-start.sh → $script_dir/dev-start.sh"
-  fi
-
+  local start_cmd="$script_dir/dev-start.sh"
   echo ""
   echo "${GREEN}✓${NC} Setup complete!"
   echo ""
-  echo "  Next steps:"
-  echo "    ${GREEN}~/dev-start.sh switch feature/your-branch${NC}   ← set your first feature branch"
-  echo "    ${GREEN}~/dev-start.sh${NC}                              ← start all sessions"
+  echo "  To run it from any folder, add this alias to ~/.zshrc, then open a new terminal:"
+  echo "    ${BLUE}alias kdev=\"$start_cmd\"${NC}"
+  echo ""
+  echo "  Next steps (use ${GREEN}kdev${NC} instead of the full path once the alias exists):"
+  echo "    ${GREEN}$start_cmd switch feature/your-branch${NC}   ← set your first feature branch"
+  echo "    ${GREEN}$start_cmd${NC}                              ← start all sessions"
   echo ""
 }
 
@@ -802,10 +743,10 @@ cmd_list() {
     chk_main_k=$(grep -E "^ *port:" "$KIBANA_MAIN_DIR/config/kibana.dev.yml" 2>/dev/null | head -1 | awk '{print $2}')
     chk_main_es=$(grep -E "^ *- \"?https?://localhost:" "$KIBANA_MAIN_DIR/config/kibana.dev.yml" 2>/dev/null | head -1 | sed 's|.*://localhost:||' | tr -d ' "')
     if [[ -n "$chk_main_k" && "$chk_main_k" != "$MAIN_KIBANA_PORT" ]]; then
-      warnings+=("kibana-main: kibana.dev.yml has Kibana port $chk_main_k but expected $MAIN_KIBANA_PORT — fix: manually update to $MAIN_KIBANA_PORT or delete the file and re-run: ~/dev-start.sh")
+      warnings+=("kibana-main: kibana.dev.yml has Kibana port $chk_main_k but expected $MAIN_KIBANA_PORT — fix: manually update to $MAIN_KIBANA_PORT or delete the file and re-run: ./dev-start.sh")
     fi
     if [[ -n "$chk_main_es" && "$chk_main_es" != "$MAIN_ES_PORT" ]]; then
-      warnings+=("kibana-main: kibana.dev.yml has ES port $chk_main_es but expected $MAIN_ES_PORT — fix: manually update to $MAIN_ES_PORT or delete the file and re-run: ~/dev-start.sh")
+      warnings+=("kibana-main: kibana.dev.yml has ES port $chk_main_es but expected $MAIN_ES_PORT — fix: manually update to $MAIN_ES_PORT or delete the file and re-run: ./dev-start.sh")
     fi
   fi
 
@@ -816,10 +757,10 @@ cmd_list() {
       existing_k=$(grep -E "^ *port:" "$FEAT_DIR/config/kibana.dev.yml" 2>/dev/null | head -1 | awk '{print $2}')
       existing_es=$(grep -E "^ *- \"?https?://localhost:" "$FEAT_DIR/config/kibana.dev.yml" 2>/dev/null | head -1 | sed 's|.*://localhost:||' | tr -d ' "')
       if [[ -n "$existing_k" && "$existing_k" != "$FEAT_KIBANA_PORT" ]]; then
-        warnings+=("kibana-feat: kibana.dev.yml has Kibana port $existing_k but expected $FEAT_KIBANA_PORT — run: ~/dev-start.sh switch $FEAT_BRANCH")
+        warnings+=("kibana-feat: kibana.dev.yml has Kibana port $existing_k but expected $FEAT_KIBANA_PORT — run: ./dev-start.sh switch $FEAT_BRANCH")
       fi
       if [[ -n "$existing_es" && "$existing_es" != "$FEAT_ES_PORT" ]]; then
-        warnings+=("kibana-feat: kibana.dev.yml has ES port $existing_es but expected $FEAT_ES_PORT — run: ~/dev-start.sh switch $FEAT_BRANCH")
+        warnings+=("kibana-feat: kibana.dev.yml has ES port $existing_es but expected $FEAT_ES_PORT — run: ./dev-start.sh switch $FEAT_BRANCH")
       fi
     fi
   fi
@@ -2564,10 +2505,8 @@ cmd_main() {
   if [[ ! -f "$KBN_START" ]]; then
     echo "${RED}Error:${NC} kbn-start.sh not found at $KBN_START"
     echo ""
-    echo "  Install it first:"
-    echo "    mkdir -p ~/bin"
-    echo "    cp kbn-start.sh ~/bin/kbn-start.sh"
-    echo "    chmod +x ~/bin/kbn-start.sh"
+    echo "  It should sit next to dev-start.sh in your kibana-env-setup clone."
+    echo "  If KBN_START is set in ~/.kibana-dev.conf, remove that line or fix the path."
     exit 1
   fi
 

@@ -94,7 +94,7 @@ test('a second job for the same scenario is refused while one is running', async
 });
 
 test('missing prerequisites start nothing and say what to fix', async () => {
-  const dockerDown = { ...okProbes, docker: async () => ({ ok: false, detail: 'Docker is not running or not installed. Start Docker Desktop.' }) };
+  const dockerDown = { ...okProbes, docker: async () => ({ ok: false, detail: 'Docker is not running or not installed. Start Docker Desktop or Rancher Desktop.' }) };
   const { runner, service } = makeService(echoCommand(), dockerDown);
   const result = await service.breakScenario('agent-offline');
   assert.equal(result.started, false);

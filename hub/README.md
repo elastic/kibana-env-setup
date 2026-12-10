@@ -11,7 +11,7 @@ You can use it three ways. They all run the same code, so they always agree:
 ## Before you start
 
 1. Finish the main [README](../README.md) setup. The hub finds your Kibana checkouts through `~/.kibana-dev.conf`, which `./dev-start.sh setup` writes.
-2. Start Kibana in the worktree you want to use (`~/dev-start.sh`) and wait until it is up.
+2. Start Kibana in the worktree you want to use (`./dev-start.sh` in the kibana-env-setup folder) and wait until it is up.
 3. Node **22.18 or newer**. The server runs `.ts` files directly, so there is no build step for it. The Node that Kibana's `nvm` setup uses (24) is fine.
 
 ## Run it

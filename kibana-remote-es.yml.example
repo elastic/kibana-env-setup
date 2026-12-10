@@ -5,8 +5,8 @@
 #  oblt-cli or Elastic Cloud cluster details.
 #
 #  Usage:
-#    ~/dev-start.sh switch <branch> --remote
-#    ~/dev-start.sh new <branch> --remote
+#    ./dev-start.sh switch <branch> --remote
+#    ./dev-start.sh new <branch> --remote
 #
 #  This file is read by dev-start.sh when --remote is passed.
 #  Paste your full oblt-cli config here as-is — no editing needed.

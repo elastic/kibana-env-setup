@@ -8,7 +8,7 @@ Common issues and their solutions when working with the Kibana dev environment.
 
 **Causes and fixes:**
 - Port already in use: `lsof -ti :9200 | xargs kill -9` (replace with your ES port)
-- Stale ES data: `~/dev-start.sh clean main` to wipe data and start fresh
+- Stale ES data: `./dev-start.sh clean main` to wipe data and start fresh
 - Wrong Node version: check `.nvmrc` and run `nvm use`
 - ES data directory permissions: check `~/Documents/Development/es_data/` is writable
 
@@ -27,12 +27,12 @@ Common issues and their solutions when working with the Kibana dev environment.
 **Cause:** `kbn-start.sh` sends `yarn start` (or `pnpm start` on pnpm branches) to pane 1 via `tmux send-keys`. If pane 1
 still has a dying process (Kibana's 30-second graceful shutdown), the command gets lost.
 
-**Fix:** Run `~/dev-start.sh restart feat` again — it handles port polling, force-kill,
+**Fix:** Run `./dev-start.sh restart feat` again — it handles port polling, force-kill,
 and pane cleanup automatically. If it still happens, attach to the session with
-`~/dev-start.sh attach feat`, navigate to pane 1 (Ctrl-a followed by arrow key), press
+`./dev-start.sh attach feat`, navigate to pane 1 (Ctrl-a followed by arrow key), press
 `Ctrl-C` to clear the old process. Note: don't just run `yarn start` manually — the
 correct command includes port flags that `kbn-start.sh` sets automatically. Run
-`~/dev-start.sh restart feat` instead.
+`./dev-start.sh restart feat` instead.
 
 ## kibana_system_user can't write data
 
@@ -52,7 +52,7 @@ following Elasticsearch nodes in your cluster: v9.4.0".
 **Cause:** Kibana `main` bumped to a new minor version but your remote ES cluster is
 still on the previous version. Kibana requires matching major.minor versions.
 
-**Fix:** Run `~/dev-start.sh renew` — it detects version mismatches automatically.
+**Fix:** Run `./dev-start.sh renew` — it detects version mismatches automatically.
 If you already have another cluster (e.g. created manually), it offers to switch to it.
 Otherwise it offers to destroy the old cluster and create a new one. If you have hotfix
 branches still using the old version, it shows which sessions are affected and adjusts
@@ -63,7 +63,7 @@ options accordingly.
 **Symptom:** Kibana can't connect to remote ES after `switch --remote`.
 
 **Checks:**
-1. Verify credentials are fresh: `~/dev-start.sh renew`
+1. Verify credentials are fresh: `./dev-start.sh renew`
 2. Check `~/.kibana-remote-es.yml` exists and has valid content
 3. Check `config/kibana.dev.yml` has the remote URL (not localhost)
 4. Verify the cluster is still running: `oblt-cli cluster list`
@@ -75,7 +75,7 @@ options accordingly.
 **Cause:** `kibana.dev.yml` was manually edited or regenerated with different ports
 than `~/.kibana-dev.conf` expects.
 
-**Fix:** `~/dev-start.sh sync <session>` to regenerate from template, or manually
+**Fix:** `./dev-start.sh sync <session>` to regenerate from template, or manually
 update the port in `config/kibana.dev.yml`.
 
 ## run-checks finds no changed files
@@ -94,7 +94,7 @@ remote pointing to the main Kibana repo.
 
 **Cause:** tmux sessions are in-memory and don't survive reboots.
 
-**Fix:** Re-run `~/dev-start.sh` to recreate sessions. Your worktrees and config files
+**Fix:** Re-run `./dev-start.sh` to recreate sessions. Your worktrees and config files
 are preserved on disk — only the tmux sessions need to be recreated. (tmux-resurrect
 integration is on the roadmap.)
 
@@ -120,7 +120,7 @@ decrypt the existing signing keys.
 **Fix:** Run `run-data fleet-reset` from the Kibana directory, then restart Kibana:
 ```bash
 run-data fleet-reset
-~/dev-start.sh restart main   # or feat, or <branch>
+./dev-start.sh restart main   # or feat, or <branch>
 ```
 This deletes synthetics monitors, private locations, Fleet agents, agent policies,
 Fleet system index data, and `.fleet-*` ES indices — a full wipe.

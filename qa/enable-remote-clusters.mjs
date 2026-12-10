@@ -35,7 +35,7 @@ function parseArgs(argv) {
     user: process.env.QA_KIBANA_USERNAME || 'elastic',
     pass: process.env.QA_KIBANA_PASSWORD || 'changeme',
     clusters: null, // comma-separated → selectedRemoteClusters; null → useAllRemoteClusters
-    kibanaDir: process.env.QA_KIBANA_DIR || path.join(os.homedir(), 'Documents/Development/kibana'),
+    kibanaDir: process.env.QA_KIBANA_DIR || path.join(process.env.DEV_ROOT || path.join(os.homedir(), 'Documents/Development'), 'kibana'),
   };
   for (let i = 2; i < argv.length; i++) {
     const t = argv[i];

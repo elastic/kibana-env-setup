@@ -58,7 +58,10 @@ export function loadWorktree(path: string, env: Env = process.env): WorktreeConf
   };
 }
 
-/** Reads KIBANA_MAIN_DIR and WORKTREE_BASE from ~/.kibana-dev.conf, with dev-start.sh defaults. */
+/**
+ * Reads KIBANA_MAIN_DIR and WORKTREE_BASE from ~/.kibana-dev.conf, with dev-start.sh defaults:
+ * both hang off DEV_ROOT (default ~/Documents/Development), which the conf may also set.
+ */
 export function readDevConf(home: string = Os.homedir()): { mainDir: string; worktreeBase: string } {
   const values: Record<string, string> = {};
   const confPath = Path.join(home, '.kibana-dev.conf');
@@ -68,9 +71,11 @@ export function readDevConf(home: string = Os.homedir()): { mainDir: string; wor
       if (match) values[match[1]] = match[2].trim().replace(/\$\{?HOME\}?|^~/g, home);
     }
   }
+  const devRoot = values.DEV_ROOT || Path.join(home, 'Documents/Development');
+  const expand = (v: string | undefined) => v?.replace(/\$\{?DEV_ROOT\}?/g, devRoot);
   return {
-    mainDir: values.KIBANA_MAIN_DIR || Path.join(home, 'Documents/Development/kibana'),
-    worktreeBase: values.WORKTREE_BASE || Path.join(home, 'Documents/Development/worktrees'),
+    mainDir: expand(values.KIBANA_MAIN_DIR) || Path.join(devRoot, 'kibana'),
+    worktreeBase: expand(values.WORKTREE_BASE) || Path.join(devRoot, 'worktrees'),
   };
 }
 

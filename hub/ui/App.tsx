@@ -270,7 +270,7 @@ export function App() {
   const disabledReason = !current
     ? 'Pick a worktree first.'
     : !current.kibanaUp
-      ? `Kibana is not running in ${current.name}. Start it with ~/dev-start.sh first.`
+      ? `Kibana is not running in ${current.name}. Start it with ./dev-start.sh (in the kibana-env-setup folder) first.`
       : undefined;
 
   const agentResult = agentSetup?.worktree === current?.name ? agentSetup : undefined;

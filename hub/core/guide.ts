@@ -13,11 +13,11 @@ const created = (set: StarterSet) =>
 
 export function afterListWorktrees(up: string[], total: number): string[] {
   if (total === 0) {
-    return ['No Kibana checkouts found. Create one with ~/dev-start.sh new <branch>, then ask again.'];
+    return ['No Kibana checkouts found. Create one with ./dev-start.sh new <branch> in the kibana-env-setup folder, then ask again.'];
   }
   if (up.length === 0) {
     return [
-      'No Kibana is running. Start one with ~/dev-start.sh (or ~/dev-start.sh restart <name>), wait for it to come up, then ask again.',
+      'No Kibana is running. Start one with ./dev-start.sh (or ./dev-start.sh restart <name>) in the kibana-env-setup folder, wait for it to come up, then ask again.',
     ];
   }
   return [

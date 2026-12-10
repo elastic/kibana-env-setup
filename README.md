@@ -1,38 +1,36 @@
 # Kibana Dev Environment
 
-A tmux + git worktrees setup that eliminates context-switching overhead, runs multiple Kibana instances simultaneously, and automates the full bootstrap → ES → Kibana startup sequence.
+Run Kibana locally with one command, keep several branches running side by side, and load realistic test data. It uses tmux (one terminal session per branch) and git worktrees (one folder per branch), and starts Elasticsearch and Kibana for you.
 
-<a href="https://mgiota.github.io/kibana-env-setup/kibana-dev-workflow.html" target="_blank">📊 Visual workflow guide</a>
+[📊 Visual workflow guide](https://elastic.github.io/kibana-env-setup/kibana-dev-workflow.html)
 
-## What it does
-
-- Creates two permanent tmux sessions: `kibana-main` (main branch) and `kibana-feat` (your active feature branch)
-- Auto-runs `yarn kbn bootstrap` (or `pnpm kbn bootstrap` on branches that use pnpm — detected per worktree), starts ES, and launches Kibana once ES is ready — all from a single command. Supports both local ES and remote ES (oblt-cli / Elastic Cloud)
-- Manages git worktrees so each session has its own isolated checkout
-- Assigns ports automatically — `kibana-feat` always gets the default ports (5601/9200) so you never need to remember them
-- Spins up temporary sessions for PR reviews or hotfixes alongside your active work
-- Gives you ready-made test data (SLOs, APM, Synthetics) from a web page, from Kibana's Agent Builder or from Claude Code: see the [data hub](#test-data-hub)
+New here? Follow **Your first day** below. Everything after **Reference** is for when you need it.
 
 ---
 
-## Prerequisites
+## Your first day
 
-**Kibana repo** cloned on your machine — either the main repo or your own fork:
-```bash
-# elastic/kibana directly
-git clone https://github.com/elastic/kibana.git ~/Documents/Development/kibana
+### 1. Install the prerequisites
 
-# or your fork
-git clone https://github.com/<your-username>/kibana.git ~/Documents/Development/kibana
-```
-> The path above matches the default in `dev-start.sh`. If you clone elsewhere, update `KIBANA_MAIN_DIR` in the script.
+- [ ] **Kibana**: fork [elastic/kibana](https://github.com/elastic/kibana) and clone your fork.
+  ```bash
+  git clone https://github.com/<your-username>/kibana.git <kibana-dir>
+  cd <kibana-dir>
+  git remote add upstream https://github.com/elastic/kibana.git && git fetch upstream
+  ```
+  `<kibana-dir>` can be any folder; the setup wizard in step 2 asks for it.
+- [ ] **Docker Desktop or Rancher Desktop**, running. Needed for Synthetics test data and serverless mode.
+- [ ] **nvm**. The scripts run `nvm use`, which picks the Node version from each branch's `.nvmrc`.
+- [ ] **tmux**: `brew install tmux`. The shortcuts in this README assume the `~/.tmux.conf` below (prefix **Ctrl-a**); with tmux's default config the prefix is Ctrl-b.
+- [ ] `**/etc/hosts**` entries (required: the two main sessions start Kibana on these host names). Add them with:
+  ```bash
+  echo "127.0.0.1 kibana-main.local kibana-feat.local" | sudo tee -a /etc/hosts
+  ```
 
-**tmux**
-```bash
-brew install tmux
-```
+- Optional: **oblt-cli** for [Remote ES](#remote-es-oblt-cli--elastic-cloud).
 
-Set up `~/.tmux.conf`. Here's a recommended config (feel free to customise):
+Suggested `~/.tmux.conf`
+
 ```bash
 unbind-key C-b
 set -g prefix C-a          # prefix is Ctrl-a
@@ -47,112 +45,149 @@ bind -T copy-mode-vi y send -X copy-pipe-and-cancel "pbcopy"
 bind -T copy-mode-vi MouseDragEnd1Pane send -X copy-pipe-and-cancel "pbcopy"
 ```
 
-**nvm** — the scripts use `nvm use` to load the correct Node version from `.nvmrc`. Make sure nvm is installed and working.
 
-**`~/bin` on your PATH** — add this to `~/.zshrc` if not already there:
+
+### 2. Set up the scripts
+
+Fork [elastic/kibana-env-setup](https://github.com/elastic/kibana-env-setup) on GitHub, like Kibana, then clone your fork:
+
 ```bash
-export PATH="$HOME/bin:$PATH"
-```
-
-**`/etc/hosts`** — add these entries for the local hostnames:
-```
-127.0.0.1 kibana-main.local
-127.0.0.1 kibana-feat.local
-```
-
----
-
-## One-time setup
-
-**1. Clone the repo** somewhere convenient, e.g.:
-```bash
-git clone <repo-url> ~/Documents/Development/AI_projects/kibana-env-setup
-```
-
-**2. Run the setup wizard** — configures paths, ports, and creates symlinks:
-```bash
-cd ~/Documents/Development/AI_projects/kibana-env-setup
+git clone https://github.com/<your-username>/kibana-env-setup.git <env-setup-dir>
+cd <env-setup-dir>
+git remote add upstream https://github.com/elastic/kibana-env-setup.git
 ./dev-start.sh setup
 ```
 
-The wizard asks for your Kibana repo path, worktree directory, and ports, then writes `~/.kibana-dev.conf` and sets up all symlinks automatically. Press Enter at each prompt to accept the defaults. To reconfigure later, just run `setup` again.
+The wizard asks for your Kibana repo path, worktrees folder and ports (press Enter to accept the defaults) and writes `~/.kibana-dev.conf`. Run `setup` again any time to change the answers; `kibana-dev.conf.example` lists every setting.
 
-> **Manual setup:** If you prefer, copy `kibana-dev.conf.example` to `~/.kibana-dev.conf` and edit it, then create the symlinks yourself. See the example file for all available settings.
+Commands below are run from `<env-setup-dir>`. To run them from any folder, add an alias:
 
-**3. Kibana config template**
-
-`kibana.dev.yml.template` lives in this repo and is picked up automatically — no copying needed. When a session is created, the script generates a `config/kibana.dev.yml` in each worktree by replacing the `__KIBANA_PORT__` and `__ES_PORT__` placeholders with the correct values.
-
-To customise defaults (credentials, Fleet config, remote ES, etc.), edit `kibana.dev.yml.template` in the repo directly.
-
-To propagate template changes to all running sessions without tearing them down:
 ```bash
-vim kibana.dev.yml.template          # add a logger, feature flag, etc.
-~/dev-start.sh sync                  # regenerate kibana.dev.yml in all worktrees
-~/dev-start.sh restart feat          # restart to pick up changes
+echo 'alias kdev="<env-setup-dir>/dev-start.sh"' >> ~/.zshrc
+source ~/.zshrc
+kdev status
 ```
 
-> **Note on config regeneration:**
-> - `switch` — always regenerates `kibana.dev.yml`. Without `--remote`, generates local ES config from template. With `--remote`, generates from `~/.kibana-remote-es.yml`. This means you can freely switch between local and remote by re-running `switch` with or without the flag.
-> - `new` — if `kibana.dev.yml` already exists (e.g. from a previous run), it is left untouched and a warning is shown (unless `--remote` is passed, which always regenerates). Delete it and re-run if you want to regenerate from the template with fresh ports.
-> - `dev-start.sh` (no args), `kibana-main` — only generates if the file doesn't exist. An existing config is always left untouched.
-> - `dev-start.sh` (no args), `kibana-feat` — keeps the existing config if ports are correct. Regenerates automatically if ports are wrong.
+### 3. Start your first branch
 
-**5. Switch to your first feature branch:**
 ```bash
-~/dev-start.sh switch feature/your-branch
+./dev-start.sh switch feature/your-branch
 ```
 
-This creates the worktree, generates the config files, and sets up the `kibana-feat` session.
+This creates a worktree (its own folder) for the branch, writes its `config/kibana.dev.yml`, and opens the `kibana-feat` tmux session. Window 0 (`servers`) runs Elasticsearch on the left and Kibana on the right.
+
+### 4. Open Kibana
+
+- **URL:** `http://localhost:5601`
+- **Login:** `elastic` / `changeme`
+- **The first start takes a while:** it bootstraps the branch and downloads an Elasticsearch snapshot. Kibana is ready when its pane stops scrolling and the page loads. `./dev-start.sh status` pings ES and Kibana for every session.
+
+### 5. Load test data
+
+Open the [test data hub](#test-data-hub): pick what you are working on and it loads it for you, from a web page or from a chat inside Kibana.
+
+```bash
+cd <env-setup-dir>/hub && npm install && npm start   # then open http://localhost:7801/
+```
+
+### Stop and start again
+
+- `Ctrl-a d` detaches: you leave tmux, everything keeps running.
+- `./dev-start.sh` the next morning starts whatever is missing and attaches again.
+- `./dev-start.sh kill-all` stops every Kibana session.
 
 ---
 
-## Running
+## Daily workflow
+
+**Morning:**
 
 ```bash
-~/dev-start.sh
+./dev-start.sh
 ```
 
-That's it for your morning start. It creates any missing sessions and attaches to `kibana-feat`. ES and Kibana start automatically.
+**Switch between sessions:**
+
+```
+Ctrl-a s  →  select kibana-main or kibana-feat
+```
+
+**Review a colleague's PR:**
+
+```bash
+./dev-start.sh new feat/colleague-branch
+# when done:
+./dev-start.sh kill colleague-branch
+```
+
+**Start a new feature:**
+
+```bash
+./dev-start.sh switch feature/new-feature
+```
+
+**End of day:**
+
+```
+Ctrl-a d   # detach — sessions keep running
+```
 
 ---
+
+## Key tmux shortcuts
+
+With the suggested `~/.tmux.conf` (prefix Ctrl-a):
+
+| Shortcut | Action |
+|---|---|
+| `Ctrl-a s` | Session switcher |
+| `Ctrl-a w` | Window overview |
+| `Ctrl-a d` | Detach |
+| `Ctrl-a [` | Scroll / copy mode |
+| `Ctrl-a 0-9` | Jump to window by number |
+| `Ctrl-a \|` | Split pane vertically |
+| `Ctrl-a -` | Split pane horizontally |
+
+---
+
+# Reference
 
 ## Commands
 
 ```bash
-~/dev-start.sh                            # start/attach all sessions
-~/dev-start.sh switch <branch>            # replace kibana-feat with a new branch (local ES)
-~/dev-start.sh switch <branch> --remote   # switch with remote ES (reads ~/.kibana-remote-es.yml)
-~/dev-start.sh new <branch>               # spin up a temporary session (PR review, hotfix)
-~/dev-start.sh new <branch> --full        # temporary session with full layout (checks + ftr)
-~/dev-start.sh new <branch> --remote      # temporary session with remote ES
-~/dev-start.sh new <branch> --full --remote  # full session + remote ES
-~/dev-start.sh switch <branch> --serverless  # serverless oblt (Docker ES + serverless Kibana); =security / =es for other project types
-~/dev-start.sh new <branch> --serverless     # temporary serverless session
-~/dev-start.sh sync                       # regenerate kibana.dev.yml from template (all sessions)
-~/dev-start.sh sync feat                  # regenerate for a specific session
-~/dev-start.sh sync main --remote         # switch kibana-main to remote ES
-~/dev-start.sh sync main --local          # switch kibana-main back to local ES
-~/dev-start.sh sync <branch>              # worktree with no kibana.dev.yml: generates one with fresh ports (then: restart <session>)
-~/dev-start.sh status                     # health check — ping ES + Kibana for all sessions
-~/dev-start.sh restart main               # restart ES + Kibana in kibana-main
-~/dev-start.sh restart feat               # restart ES + Kibana in kibana-feat
-~/dev-start.sh restart slo-crash          # restart a hotfix session
-~/dev-start.sh restart feat --no-watch    # one-off restart without file watcher (QA / FSEvents workaround)
-~/dev-start.sh clean                      # list ES data folders + sizes
-~/dev-start.sh clean main                 # delete ES data for kibana-main
-~/dev-start.sh clean feat                 # delete ES data for current feat branch
-~/dev-start.sh clean all                  # delete ALL ES data
-~/dev-start.sh renew                      # refresh remote ES creds (auto-creates cluster if gone)
-~/dev-start.sh renew --cluster-name <n>   # refresh with explicit cluster name
-~/dev-start.sh renew --session feat       # only update feat session (others keep current cluster)
-~/dev-start.sh setup                      # interactive config wizard (paths, ports, symlinks)
-~/dev-start.sh kill <branch>              # kill session + remove worktree
-~/dev-start.sh kill-all                   # kill all kibana-* sessions
-~/dev-start.sh prune                      # remove orphaned worktrees (no active session)
-~/dev-start.sh list                       # show sessions, worktrees, port assignments, memory summary + warnings
-~/dev-start.sh attach <branch>            # attach to an existing temporary session
-~/dev-start.sh help                       # usage
+./dev-start.sh                            # start/attach all sessions
+./dev-start.sh switch <branch>            # replace kibana-feat with a new branch (local ES)
+./dev-start.sh switch <branch> --remote   # switch with remote ES (reads ~/.kibana-remote-es.yml)
+./dev-start.sh new <branch>               # spin up a temporary session (PR review, hotfix)
+./dev-start.sh new <branch> --full        # temporary session with full layout (checks + ftr)
+./dev-start.sh new <branch> --remote      # temporary session with remote ES
+./dev-start.sh new <branch> --full --remote  # full session + remote ES
+./dev-start.sh switch <branch> --serverless  # serverless oblt (Docker ES + serverless Kibana); =security / =es for other project types
+./dev-start.sh new <branch> --serverless     # temporary serverless session
+./dev-start.sh sync                       # regenerate kibana.dev.yml from template (all sessions)
+./dev-start.sh sync feat                  # regenerate for a specific session
+./dev-start.sh sync main --remote         # switch kibana-main to remote ES
+./dev-start.sh sync main --local          # switch kibana-main back to local ES
+./dev-start.sh sync <branch>              # worktree with no kibana.dev.yml: generates one with fresh ports (then: restart <session>)
+./dev-start.sh status                     # health check — ping ES + Kibana for all sessions
+./dev-start.sh restart main               # restart ES + Kibana in kibana-main
+./dev-start.sh restart feat               # restart ES + Kibana in kibana-feat
+./dev-start.sh restart slo-crash          # restart a hotfix session
+./dev-start.sh restart feat --no-watch    # one-off restart without file watcher (QA / FSEvents workaround)
+./dev-start.sh clean                      # list ES data folders + sizes
+./dev-start.sh clean main                 # delete ES data for kibana-main
+./dev-start.sh clean feat                 # delete ES data for current feat branch
+./dev-start.sh clean all                  # delete ALL ES data
+./dev-start.sh renew                      # refresh remote ES creds (auto-creates cluster if gone)
+./dev-start.sh renew --cluster-name <n>   # refresh with explicit cluster name
+./dev-start.sh renew --session feat       # only update feat session (others keep current cluster)
+./dev-start.sh setup                      # interactive config wizard (paths, ports, optional shortcuts)
+./dev-start.sh kill <branch>              # kill session + remove worktree
+./dev-start.sh kill-all                   # kill all kibana-* sessions
+./dev-start.sh prune                      # remove orphaned worktrees (no active session)
+./dev-start.sh list                       # show sessions, worktrees, port assignments, memory summary + warnings
+./dev-start.sh attach <branch>            # attach to an existing temporary session
+./dev-start.sh help                       # usage
 ```
 
 ### `switch` vs `new`
@@ -174,7 +209,7 @@ Both commands auto-create the branch from `upstream/main` if it doesn't exist lo
 | `kibana-main` | 5602 | 9201 | kibana-main.local |
 | `kibana-<branch>` | 5603+ (auto) | 9202+ (auto) | localhost |
 
-`~/dev-start.sh list` shows current port assignments and warns if any `kibana.dev.yml` has mismatched ports.
+`./dev-start.sh list` shows current port assignments and warns if any `kibana.dev.yml` has mismatched ports.
 
 ---
 
@@ -185,74 +220,53 @@ Each session has the same window structure:
 | # | Window | Panes |
 |---|---|---|
 | 0 | servers | left: ES + bootstrap · right: Kibana (auto-started). Detects remote ES and skips local ES. |
-| 1 | cursor | left: cursor-agent · right: shell |
-| 2 | scripts | left: `run-data synthetics` · middle: `run-data slo` · right: `run-data apm` (synthtrace `simple_trace --live`) (pre-populated, press Enter to run) |
-| 3 | git | single pane |
-| 4 | editor | single pane |
+| 1 | scripts | left: `run-data synthetics` · middle: `run-data slo` · right: `run-data apm` (synthtrace `simple_trace --live`) (pre-populated, press Enter to run) |
+| 2 | git | single pane |
+| 3 | editor | single pane |
 
 Full sessions (`kibana-feat`, `kibana-main`, or `new --full`) also get:
 
 | # | Window | Panes |
 |---|---|---|
-| 5 | checks | top-left: eslint · top-right: type check · bottom: jest |
-| 6 | ftr | left: ftr server · right: ftr runner |
+| 4 | checks | top-left: eslint · top-right: type check · bottom: jest |
+| 5 | ftr | left: ftr server · right: ftr runner |
 
 The `checks` window uses `run-checks.sh` — a helper script that scopes lint, type check, and jest to files/plugins changed on your branch (via `git merge-base HEAD upstream/main`). Press Enter in any pane to run that check.
 
 ---
 
-## Daily workflow
+## Kibana config template
 
-**Morning:**
+`kibana.dev.yml.template` lives in this repo and is picked up automatically — no copying needed. When a session is created, the script generates a `config/kibana.dev.yml` in each worktree by replacing the `__KIBANA_PORT__` and `__ES_PORT__` placeholders with the correct values.
+
+To customise defaults (credentials, Fleet config, remote ES, etc.), edit `kibana.dev.yml.template` in the repo directly.
+
+To propagate template changes to all running sessions without tearing them down:
+
 ```bash
-~/dev-start.sh
+vim kibana.dev.yml.template          # add a logger, feature flag, etc.
+./dev-start.sh sync                  # regenerate kibana.dev.yml in all worktrees
+./dev-start.sh restart feat          # restart to pick up changes
 ```
 
-**Switch between sessions:**
-```
-Ctrl-a s  →  select kibana-main or kibana-feat
-```
-
-**Review a colleague's PR:**
-```bash
-~/dev-start.sh new feat/colleague-branch
-# when done:
-~/dev-start.sh kill colleague-branch
-```
-
-**Start a new feature:**
-```bash
-~/dev-start.sh switch feature/new-feature
-```
-
-**End of day:**
-```
-Ctrl-a d   # detach — sessions keep running
-```
-
----
-
-## Key tmux shortcuts
-
-| Shortcut | Action |
-|---|---|
-| `Ctrl-a s` | Session switcher |
-| `Ctrl-a w` | Window overview |
-| `Ctrl-a d` | Detach |
-| `Ctrl-a [` | Scroll / copy mode |
-| `Ctrl-a 0-9` | Jump to window by number |
-| `Ctrl-a \|` | Split pane vertically |
-| `Ctrl-a -` | Split pane horizontally |
+> **Note on config regeneration:**
+>
+> - `switch` — always regenerates `kibana.dev.yml`. Without `--remote`, generates local ES config from template. With `--remote`, generates from `~/.kibana-remote-es.yml`. This means you can freely switch between local and remote by re-running `switch` with or without the flag.
+> - `new` — if `kibana.dev.yml` already exists (e.g. from a previous run), it is left untouched and a warning is shown (unless `--remote` is passed, which always regenerates). Delete it and re-run if you want to regenerate from the template with fresh ports.
+> - `dev-start.sh` (no args), `kibana-main` — only generates if the file doesn't exist. An existing config is always left untouched.
+> - `dev-start.sh` (no args), `kibana-feat` — keeps the existing config if ports are correct. Regenerates automatically if ports are wrong.
 
 ---
 
 ## Remote ES (oblt-cli / Elastic Cloud)
 
+Optional. Needs access to oblt-cli, Elastic's internal tool for test clusters.
+
 Use the `--remote` flag to connect to a remote ES cluster instead of starting a local one:
 
 ```bash
-~/dev-start.sh switch <branch> --remote
-~/dev-start.sh new <branch> --remote
+./dev-start.sh switch <branch> --remote
+./dev-start.sh new <branch> --remote
 ```
 
 ### Setup & renewal
@@ -260,10 +274,10 @@ Use the `--remote` flag to connect to a remote ES cluster instead of starting a 
 The `renew` command pulls fresh credentials from oblt-cli and writes them to `~/.kibana-remote-es.yml` automatically:
 
 ```bash
-~/dev-start.sh renew                                  # auto-detects cluster from oblt-cli
-~/dev-start.sh renew --cluster-name edge-oblt         # explicit cluster name
-~/dev-start.sh renew --cluster-name edge-oblt --save  # also save the name for next time
-~/dev-start.sh renew --session feat                   # only update feat (others keep current cluster)
+./dev-start.sh renew                                  # auto-detects cluster from oblt-cli
+./dev-start.sh renew --cluster-name edge-oblt         # explicit cluster name
+./dev-start.sh renew --cluster-name edge-oblt --save  # also save the name for next time
+./dev-start.sh renew --session feat                   # only update feat (others keep current cluster)
 ```
 
 The cluster name is resolved in this order: `--cluster-name` flag → saved name in `~/.kibana-dev.conf` → auto-detected from `oblt-cli cluster list`.
@@ -275,9 +289,10 @@ If no cluster is found (e.g. it expired and was destroyed), `renew` offers to cr
 **ignoreVersionMismatch:** `generate_remote_kibana_dev_yml` automatically injects `elasticsearch.ignoreVersionMismatch: true`, `server.versioned.versionResolution: oldest`, and `server.oas.enabled: true` into every remote session's `kibana.dev.yml` if they're not already present in `~/.kibana-remote-es.yml`. This is necessary because oblt-cli clusters often run a different minor version than the Kibana branch under development.
 
 By default, `renew` regenerates `kibana.dev.yml` for **all** compatible remote sessions. Use `--session <target>` to limit regeneration to a single session (`main`, `feat`, or a branch name) — other sessions keep their current cluster credentials. This is useful when you want different sessions pointing at different clusters (e.g. testing expired certificates, schema changes, or different ES versions). Sessions whose Kibana version doesn't match the new cluster's ES version are skipped automatically. After renewing, restart to pick up the new credentials:
+
 ```bash
-~/dev-start.sh renew
-~/dev-start.sh restart feat
+./dev-start.sh renew
+./dev-start.sh restart feat
 ```
 
 **Manual alternative:** Copy `kibana-remote-es.yml.example` to `~/.kibana-remote-es.yml` and paste your oblt-cli output there. The `server:` block is automatically stripped and replaced with the correct port. Everything else is kept: ES connection, monitoring indices, APM sources, encryption keys, uptime config, uiSettings, etc.
@@ -307,6 +322,7 @@ Replaces the two manual tabs (`yarn es serverless --projectType observability` +
 - **Memory:** serverless ES runs as Docker containers (2 ES nodes `es01`/`es02` plus `uiam` and `uiam-cosmosdb`, ~6 GB total in one measurement), and every Kibana dev instance runs its own optimizer. `dev-start.sh list` prints an approximate memory summary and warns above `MEM_WARN_GB` (default 16) of Kibana/ES node processes or `MEM_WARN_INSTANCES` (default 3) *running* Kibana instances (idle tmux sessions are shown but not counted; the figure is resident memory, so Activity Monitor can show more because macOS compresses/swaps). Fixes: stop idle sessions, `restart <s> --no-watch` for secondary ones, and check `docker stats --no-stream` to see which containers hold the memory (serverless ES heap is fixed at ~1.5 GB per node by `kbn-es`, so Docker Desktop's memory setting won't shrink the nodes — but macOS can show Docker at 3x the containers' real use because its VM keeps grown memory/cache; a cap of ~10–12 GB bounds that, and restarting Docker Desktop releases it). Symptoms of starvation: Fleet "Request timed out" retries and "Event loop utilization" warnings.
 
 Both YAML formats are detected by `kbn-start.sh`:
+
 - **Template format**: `elasticsearch.hosts:` → `- "http://..."`
 - **oblt-cli format**: `elasticsearch:` → `hosts: https://...`
 
@@ -314,76 +330,70 @@ Both YAML formats are detected by `kbn-start.sh`:
 
 ## Test data hub
 
-New here and not sure which data to ingest? The [data hub](hub/README.md) wraps `run-data.sh` in ready-made **starter sets** (SLOs, APM, Synthetics). Pick what you are working on, run it, and open the result in Kibana. It works from a web page, from a chat inside Kibana (Agent Builder), and from Claude Code or Cursor.
+The [data hub](hub/README.md) wraps `run-data` in ready-made **starter sets** (SLOs, APM, Synthetics) and failure scenarios. Pick what you are working on, run it, and open the result in Kibana. It works from a web page, from a chat inside Kibana (Agent Builder), and from Claude Code or Cursor.
 
 ```bash
 cd hub && npm install && npm start    # needs Node 22.18 or newer; then open http://localhost:7801/
 ```
 
-Run `./dev-start.sh setup` first (the hub reads `~/.kibana-dev.conf`) and start Kibana in the worktree you want. Details, prerequisites per set and the Agent Builder setup are in [hub/README.md](hub/README.md).
+It needs `./dev-start.sh setup` done (it reads `~/.kibana-dev.conf`) and Kibana running in the worktree you pick. Details are in [hub/README.md](hub/README.md).
 
 ---
 
 ## Data ingestion (run-data.sh)
 
-The scripts window has pre-populated commands for data ingestion. Press Enter when Kibana is ready — the script waits automatically by polling `/api/status`.
+`run-data.sh` loads test data into the Kibana of **the worktree you are in**: it reads ports and credentials from that worktree's `config/kibana.dev.yml`. Run it from anywhere else and it stops with "Must be run from a Kibana repo directory".
+
+You rarely type it: each session's `scripts` window has the commands ready (press Enter once Kibana is up; the script waits for it), and the [data hub](#test-data-hub) runs it for you. By hand, from the worktree:
 
 ```bash
-run-data.sh slo          # ingest SLO fake_stack data via data_forge.js
-run-data.sh synthetics   # create synthetics private location (Fleet Server + Agent)
-run-data.sh fleet-reset  # wipe all Fleet state (monitors, private locations, agents, policies, .fleet-* indices)
+cd <worktrees-dir>/<branch>
+RD=<env-setup-dir>/run-data.sh
+$RD slo                              # SLO data (fake_stack, via data_forge.js)
+$RD apm                              # live APM traces (synthtrace simple_trace)
+$RD synthetics                       # private location: Fleet Server + Elastic Agent in Docker
+$RD synthetics monitors --minimal    # 4 monitors + mock results
+$RD synthetics break <scenario>      # agent-offline | fleet-degraded; `fix <scenario>` undoes it
+$RD fleet-reset                      # ⚠ wipes ALL Fleet state: monitors, locations, agents, policies
 ```
 
-**Another Kibana space:** add `--space <id>` (or `RUN_DATA_SPACE=<id>`) to any `synthetics` command. The space is created if missing, and Kibana APIs run under `/s/<id>/…`.
+It works with local and remote ES. Data is always written as the `elastic` superuser, since service accounts like `kibana_system_user` can't write data indices.
 
-```bash
-run-data.sh synthetics --space team-a            # private location + agent policy + enrolled agent in that space
-run-data.sh synthetics monitors --space team-a   # monitors in that space (--minimal / --allow-unenrolled work too)
-```
-
-The per-space agent is `elastic-agent-<space>-<port>` and enrolls through the instance's existing Fleet Server (reused if running, so the default-space containers are untouched); `reset` / `dev-start.sh kill` remove it. `break`/`fix` run against the chosen space; `reset` always covers the whole instance; `--legacy` is default-space only. If agent-policy creation fails in a non-default space, enable Fleet space awareness in `kibana.dev.yml`: `xpack.fleet.enableExperimental: ['useSpaceAwareness']`.
-
-**Multiple Kibanas / persistent containers:** the Kibana private-location script hardcodes Fleet Server port 8220 and `docker run --rm`, so only one instance can use it and its containers vanish when Docker stops. `run-data.sh synthetics` therefore starts its own `fleet-server-<port>` / `elastic-agent-<port>` containers for every instance, on a Fleet Server port derived from the Kibana port (`8220 + port − 5601`, e.g. 5601 → 8220, 5607 → 8226), with `--restart unless-stopped` so they survive Docker restarts. `run-data.sh synthetics --legacy` runs the stock Kibana script instead (fallback). `reset`, `dev-start.sh kill <branch>` and `switch` remove only that instance's containers. Re-run `run-data synthetics` after an ES data reset or a branch/version switch (stale enrollment, pinned image version). `dev-start.sh` writes the matching port into the `xpack.fleet.fleetServerHosts` entry of `kibana.dev.yml` (template placeholder `__FLEET_SERVER_PORT__`); worktrees generated earlier still have `8220` there and must be edited to their port (and Kibana restarted), otherwise agents check in to the wrong Fleet Server and stay "Updating". `run-data synthetics` detects this mismatch (Kibana's default Fleet Server host vs. this instance's port), aborts before starting containers and prints the exact fix. The host is preconfigured, so the Fleet API can't change it (403) — edit `kibana.dev.yml`, then `run-data synthetics reset` → restart Kibana → `run-data synthetics`.
-
-`run-data.sh` reads ES host and credentials from `config/kibana.dev.yml` at runtime, so it works with both local and remote ES. For remote clusters, it automatically reduces concurrency and payload size to avoid timeouts. Data ingestion always uses the `elastic` superuser (same password as in the config) since service accounts like `kibana_system_user` lack write permissions on data indices.
-
-**Remote-only Synthetics monitors (CCS testing):** `generate-monitors.js --remote-only` skips Kibana entirely and writes mock result docs only to the ES you point `--elasticsearch-host` at (e.g. a second local ES acting as the remote). A Kibana that has that cluster as a remote shows them as remote-only monitors (no local config). Optional `--remote-kibana-url` stores a `kibanaUrl` on each doc for deep links. `--allow-unenrolled` lets the script use private locations that have no enrolled agent (handy for a plain local Kibana). With `--remote-only`, `--location-label "Frankfurt"` sets the location shown on the remote cards and `--name-prefix "[EU] "` makes remote monitor names distinct from local ones, `--limit N` keeps only the first N generated monitors (to fill an Overview grid exactly), `--no-tags` omits tags so the type and Remote badges stay on one row, and `--down "PostgreSQL"` forces matching monitors to be down (red card + error points; repeat the flag on every re-run). `--history-days N` backfills older checks (one per 30 min, up to N days back) so duration trends and sparklines look populated; run it once, not in a refresh loop (re-running adds duplicate history). Example: `node generate-monitors.js --remote-only --minimal --elasticsearch-host http://localhost:9500 --elasticsearch-username elastic --elasticsearch-password changeme`.
-
-**Synthetics:** `run-data.sh synthetics` creates a private location with Fleet Server + Elastic Agent using the Kibana `synthetics_private_location.js` script. Works on both local and remote ES — the script receives credentials via `--kibana-password` so it handles both cases. Before launching it, the command checks that Docker is responding, warns about stale Fleet/Agent containers, refreshes both agent images (`elastic-agent` + `elastic-agent-complete`, at most every 12h; `RUN_DATA_SKIP_PULL=1` to skip), calls `/api/fleet/setup` (local and remote), waits for `fleet-server-policy`, and afterwards verifies the synthetics agent is healthy (a stale cached image makes `synthetics/*` components crash with "seccomp policy is already registered" and monitors stay Pending). Note: `generate-monitors.js` mock data can make monitors look Up even if the agent is broken. If it still fails, it prints the common causes: exit `125` = `docker run` failed (Docker down, stale container/port 8220, image pull), exit `143` = Fleet Server timed out after ~120s (usually missing `fleet-server-policy` — restart Kibana). Details in `kibana-dev-env/references/troubleshooting.md`.
-
-**Fleet reset:** If you see "Cannot read existing Message Signing Key pair" errors, the remote ES has stale Fleet state from a previous Kibana. Run `run-data.sh fleet-reset` to wipe all Fleet state — it deletes synthetics monitors, private locations, Fleet agents, agent policies, Fleet system index data, and `.fleet-*` ES indices — then restart Kibana so preconfiguration runs fresh.
+More detail (other Kibana spaces, several Kibanas at once, remote-only monitors, what `synthetics` checks, Fleet reset): [kibana-dev-env/references/run-data.md](kibana-dev-env/references/run-data.md).
 
 ### Heartbeat / k8s autodiscovery monitors
 
 **Heartbeat with multiple Kibanas:** the minikube Agent is named per instance (`elastic-agent-synthetics-<kibana-port>`, with its own manifest, ConfigMap, RBAC and ES API key), so two worktrees with separate ES clusters can both show heartbeat monitors. Service annotations are shared; `heartbeat reset` keeps them while another instance's Agent exists. The first `deploy` removes the old single fixed-name Agent.
 
-`run-data.sh synthetics heartbeat` sets up **read-only "heartbeat" monitors** — pings shipped straight to `synthetics-*` by an Elastic Agent running Kubernetes autodiscovery, with **no Kibana saved object** behind them. This is the input the Synthetics app's heartbeat-monitor surfacing consumes, so it's what you need to review/verify that feature.
+`run-data synthetics heartbeat` sets up **read-only "heartbeat" monitors** — pings shipped straight to `synthetics-`* by an Elastic Agent running Kubernetes autodiscovery, with **no Kibana saved object** behind them. This is the input the Synthetics app's heartbeat-monitor surfacing consumes, so it's what you need to review/verify that feature.
 
 **One-shot (recommended):** `up` runs the whole pipeline — starts minikube (if needed), deploys the OpenTelemetry demo (if the namespace is missing), deploys the Agent, annotates the Services, waits, and verifies:
 
 ```bash
 # local ES
-run-data.sh synthetics heartbeat up
+run-data synthetics heartbeat up
 
 # remote / oblt-cli ES (superuser is `admin`, password in kibana.dev.yml's loginAssistanceMessage)
-DATA_USERNAME=admin DATA_PASSWORD='<admin-pw>' run-data.sh synthetics heartbeat up
+DATA_USERNAME=admin DATA_PASSWORD='<admin-pw>' run-data synthetics heartbeat up
 ```
+
 > `up` reuses `DATA_USERNAME`/`DATA_PASSWORD` for the otel-demo deploy too (it exports them as `KIBANA_*`/`ELASTICSEARCH_*`), so one credential set drives everything. Override the post-annotate wait with `HB_WAIT=<seconds>` (default 75).
 
-> **Local ES:** the in-cluster Agent can't reach `localhost` (that's the pod itself), so for a local ES host the script rewrites `localhost`/`127.0.0.1` to `host.minikube.internal` in the Agent manifest only. ES must also listen beyond loopback — add `ES_BIND_ALL=true` to `~/.kibana-dev.conf` once (`kbn-start.sh` then starts local ES with `-E network.host=0.0.0.0`; ignored with remote ES) and restart ES. This exposes dev ES (default creds) on your network. Otherwise the Agent logs `dial tcp …:9200: connection refused` and no pings land (check with `run-data.sh synthetics heartbeat status`).
+> **Local ES:** the in-cluster Agent can't reach `localhost` (that's the pod itself), so for a local ES host the script rewrites `localhost`/`127.0.0.1` to `host.minikube.internal` in the Agent manifest only. ES must also listen beyond loopback — add `ES_BIND_ALL=true` to `~/.kibana-dev.conf` once (`kbn-start.sh` then starts local ES with `-E network.host=0.0.0.0`; ignored with remote ES) and restart ES. This exposes dev ES (default creds) on your network. Otherwise the Agent logs `dial tcp …:9200: connection refused` and no pings land (check with `run-data synthetics heartbeat status`).
 
 Autodiscovery needs *live* k8s Services to watch (which oblt-cli's indexed oteldemo data can't provide), which is why `up` deploys the demo into minikube.
 
 **Individual steps** (if you'd rather drive it manually, or minikube + otel demo are already up):
+
 ```bash
-run-data.sh synthetics heartbeat deploy     # install synthetics pkg, create API key, deploy Agent to minikube
-run-data.sh synthetics heartbeat annotate   # annotate otel-demo Services → autodiscovered monitors start pinging
-run-data.sh synthetics heartbeat verify     # confirm synthetics-* pings landed (+ location/space fields; FRESH/STALE verdict)
-run-data.sh synthetics heartbeat break <s>  # inject a failure: dead-key (default) | agent-down | unannotate
-run-data.sh synthetics heartbeat fix <s>    # restore from a break scenario (same names)
-run-data.sh synthetics heartbeat clear      # delete only the ping data (monitors vanish from UI; Agent repopulates)
-run-data.sh synthetics heartbeat status     # show Agent pod + recent logs
-run-data.sh synthetics heartbeat reset      # full teardown: delete Agent, annotations, pings, and API key
+run-data synthetics heartbeat deploy     # install synthetics pkg, create API key, deploy Agent to minikube
+run-data synthetics heartbeat annotate   # annotate otel-demo Services → autodiscovered monitors start pinging
+run-data synthetics heartbeat verify     # confirm synthetics-* pings landed (+ location/space fields; FRESH/STALE verdict)
+run-data synthetics heartbeat break <s>  # inject a failure: dead-key (default) | agent-down | unannotate
+run-data synthetics heartbeat fix <s>    # restore from a break scenario (same names)
+run-data synthetics heartbeat clear      # delete only the ping data (monitors vanish from UI; Agent repopulates)
+run-data synthetics heartbeat status     # show Agent pod + recent logs
+run-data synthetics heartbeat reset      # full teardown: delete Agent, annotations, pings, and API key
 ```
 
 Pings land within ~1 min of `annotate`. See `kibana-dev-env/references/heartbeat-autodiscovery.md` for the full runbook and troubleshooting (minikube stale kubeconfig, `otel_demo.js` 401s, etc.).
@@ -404,14 +414,15 @@ run-checks.sh jest       # jest per changed plugin
 
 ## Starting fresh (clean ES data)
 
-ES data is stored outside the Kibana repo at `~/Documents/Development/es_data/` — one subfolder per session (e.g. `main-cluster`, `slo-filters`). This avoids polluting git status.
+ES data is stored outside the Kibana repo, in the folder set as `ES_DATA_BASE` in `~/.kibana-dev.conf` — one subfolder per session (e.g. `main-cluster`, `slo-filters`). This avoids polluting git status.
 
 To wipe a cluster and start fresh:
+
 ```bash
-~/dev-start.sh clean              # see what's there + sizes
-~/dev-start.sh clean main         # wipe kibana-main data
-~/dev-start.sh clean feat         # wipe current feat branch data
-~/dev-start.sh clean all          # wipe everything
+./dev-start.sh clean              # see what's there + sizes
+./dev-start.sh clean main         # wipe kibana-main data
+./dev-start.sh clean feat         # wipe current feat branch data
+./dev-start.sh clean all          # wipe everything
 ```
 
 Next time ES starts, it creates a fresh empty cluster automatically.
@@ -449,7 +460,7 @@ The tests use a lightweight bash framework (`tests/test-helpers.sh`) — no exte
 - **Branch names with dots** (e.g. `9.3`) — tmux can't use dots in session names. The script converts them to hyphens: `kibana-9-3`. The worktree folder keeps the original name.
 - **Sessions survive terminal close** — tmux keeps everything running. Only a machine reboot kills sessions.
 - **`list` only shows active sessions** — dead sessions are filtered out of the port assignments table automatically.
-- **Remote ES: `kibana_system_user` can't write data** — `run-data.sh` uses the `elastic` superuser automatically. If you get 401 errors, verify the `elastic` user has the same password as your config.
+- **Remote ES: `kibana_system_user` can't write data** — `run-data.sh` uses the `elastic` superuser automatically (`elastic_serverless` on serverless worktrees). If you get 401 errors, verify the `elastic` user has the same password as your config.
 - **encryptedSavedObjects errors with remote ES** — expected. Alerts from a different Kibana instance were encrypted with a different key. Harmless — new rules you create locally work fine.
 
 ## Design decisions & deliberate limits

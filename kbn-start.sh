@@ -33,7 +33,8 @@ set -euo pipefail
 KIBANA_DEV_CONF="$HOME/.kibana-dev.conf"
 [[ -f "$KIBANA_DEV_CONF" ]] && source "$KIBANA_DEV_CONF"
 
-ES_DATA_BASE="${ES_DATA_BASE:-$HOME/Documents/Development/es_data}"
+DEV_ROOT="${DEV_ROOT:-$HOME/Documents/Development}"   # same default as dev-start.sh
+ES_DATA_BASE="${ES_DATA_BASE:-$DEV_ROOT/es_data}"
 TRIGGER_STRING="succ kbn/es setup complete"
 
 # ── DEFAULTS ──────────────────────────────────────────────
@@ -172,7 +173,7 @@ if [[ -n "$SERVERLESS_TYPE" ]]; then
   # `${PM} es serverless` runs ES in Docker; `${PM} serverless-<type>` runs Kibana.
   # (replaces the two manual tabs: `yarn es serverless --projectType oblt` + `yarn serverless-oblt`)
   if ! docker info >/dev/null 2>&1; then
-    echo "Error: Docker is not running — serverless ES needs it. Start Docker Desktop and re-run." >&2
+    echo "Error: Docker is not running — serverless ES needs it. Start Docker Desktop or Rancher Desktop and re-run." >&2
     exit 1
   fi
   # Serverless ES is secured with fixed dev credentials; poll health with them (a bare

@@ -108,14 +108,13 @@ Each tmux session has these windows:
 | Window    | Purpose                                    |
 |-----------|--------------------------------------------|
 | servers   | Pane 0: ES (or kbn-start.sh), Pane 1: Kibana (`yarn start` / `pnpm start` with port flags) |
-| cursor    | IDE MCP config, KIBANA_URL set              |
 | scripts   | Pre-populated data ingestion commands       |
 | git       | Git operations, branch management           |
 | editor    | File editing                                |
 | checks    | Lint / typecheck / jest (full sessions)     |
 | ftr       | Functional test runner (full sessions)      |
 
-Lightweight sessions (created with `new`) have: servers, cursor, scripts, git, editor.
+Lightweight sessions (created with `new`) have: servers, scripts, git, editor.
 
 ### Port assignments
 
@@ -130,7 +129,7 @@ rather than assuming defaults — the developer may have customized them.
 
 ## Commands
 
-Run all commands as `~/dev-start.sh <command>`:
+Run all commands as `./dev-start.sh <command>` from the kibana-env-setup folder (or `kdev` if the user set up that alias):
 
 ### Sessions
 | Command | What it does |
@@ -181,7 +180,7 @@ To switch between sessions and windows, the developer uses tmux shortcuts:
 - **Ctrl-a s** — session switcher (pick kibana-main, kibana-feat, etc.)
 - **Ctrl-a w** — window overview within a session
 
-To attach to a session from outside tmux: `~/dev-start.sh attach feat`
+To attach to a session from outside tmux: `./dev-start.sh attach feat`
 
 ## Local vs Remote ES
 
@@ -216,9 +215,9 @@ and warns; stop idle sessions, use `restart <s> --no-watch`, and check `docker s
 When remote ES credentials expire or the cluster has been destroyed:
 
 ```bash
-~/dev-start.sh renew              # auto-detects cluster, fetches fresh creds (all remote sessions)
-~/dev-start.sh renew --session feat   # only update feat (others keep their current cluster)
-~/dev-start.sh restart feat       # restart to pick up new credentials
+./dev-start.sh renew              # auto-detects cluster, fetches fresh creds (all remote sessions)
+./dev-start.sh renew --session feat   # only update feat (others keep their current cluster)
+./dev-start.sh restart feat       # restart to pick up new credentials
 ```
 
 `renew` auto-detects the cluster name from `oblt-cli cluster list`, fetches
@@ -431,7 +430,7 @@ read `references/kibana-api.md` for endpoint details, required headers, and
 example request bodies. When making API calls:
 
 1. Read `config/kibana.dev.yml` to get the Kibana port and ES credentials
-2. Verify Kibana is ready with `~/dev-start.sh status`
+2. Verify Kibana is ready with `./dev-start.sh status`
 3. Use the `elastic` superuser for authentication
 4. Always include `kbn-xsrf: true` header
 
@@ -474,7 +473,7 @@ ES_BIND_ALL="true"   # optional, local ES only: start ES with network.host=0.0.0
 Use it **only for a single restart** when needed (e.g. macOS FSEvents limit hit, or a one-off QA boot):
 
 ```bash
-~/dev-start.sh restart feat --no-watch
+./dev-start.sh restart feat --no-watch
 ```
 
 This passes `--no-watch` to `yarn start` for that restart only; the next normal `restart feat` picks up hot-reload again.
@@ -544,7 +543,7 @@ Never use made-up service names or assume local index patterns when connected to
 ## First-time setup
 
 ```bash
-~/dev-start.sh setup                    # config wizard: paths, ports, symlinks
-~/dev-start.sh switch feature/my-branch # set your first feature branch
-~/dev-start.sh                          # start everything
+./dev-start.sh setup                    # config wizard: paths, ports
+./dev-start.sh switch feature/my-branch # set your first feature branch
+./dev-start.sh                          # start everything
 ```

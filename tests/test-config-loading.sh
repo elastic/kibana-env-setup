@@ -16,7 +16,7 @@ load_config() {
   local conf_file="$1"
 
   # Reset all variables (simulate fresh script start)
-  unset KIBANA_MAIN_DIR WORKTREE_BASE ES_DATA_BASE STATE_FILE KBN_START
+  unset DEV_ROOT KIBANA_MAIN_DIR WORKTREE_BASE ES_DATA_BASE STATE_FILE KBN_START
   unset REMOTE_ES_CONFIG MAIN_KIBANA_PORT MAIN_ES_PORT MAIN_HOST
   unset MAIN_DATA_FOLDER FEAT_KIBANA_PORT FEAT_ES_PORT FEAT_HOST
   unset HOTFIX_KIBANA_PORT_START HOTFIX_ES_PORT_START
@@ -25,11 +25,12 @@ load_config() {
   [[ -f "$conf_file" ]] && source "$conf_file"
 
   # Apply defaults (same as dev-start.sh)
-  KIBANA_MAIN_DIR="${KIBANA_MAIN_DIR:-$HOME/Documents/Development/kibana}"
-  WORKTREE_BASE="${WORKTREE_BASE:-$HOME/Documents/Development/worktrees}"
-  ES_DATA_BASE="${ES_DATA_BASE:-$HOME/Documents/Development/es_data}"
+  DEV_ROOT="${DEV_ROOT:-$HOME/Documents/Development}"
+  KIBANA_MAIN_DIR="${KIBANA_MAIN_DIR:-$DEV_ROOT/kibana}"
+  WORKTREE_BASE="${WORKTREE_BASE:-$DEV_ROOT/worktrees}"
+  ES_DATA_BASE="${ES_DATA_BASE:-$DEV_ROOT/es_data}"
   STATE_FILE="${STATE_FILE:-$HOME/.kibana-dev-state}"
-  KBN_START="${KBN_START:-$HOME/bin/kbn-start.sh}"
+  KBN_START="${KBN_START:-$_SELF_DIR/../kbn-start.sh}"
   REMOTE_ES_CONFIG="${REMOTE_ES_CONFIG:-$HOME/.kibana-remote-es.yml}"
   MAIN_KIBANA_PORT="${MAIN_KIBANA_PORT:-5602}"
   MAIN_ES_PORT="${MAIN_ES_PORT:-9201}"

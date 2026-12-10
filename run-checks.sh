@@ -14,7 +14,7 @@
 # ── Guard: must be inside a Kibana repo ───────────────────
 if [[ ! -f ".nvmrc" ]] || [[ ! -f "package.json" ]]; then
   echo "❌  Must be run from a Kibana repo directory (worktree or main checkout)."
-  echo "    e.g. cd ~/Documents/Development/worktrees/<branch>"
+  echo "    e.g. cd <worktrees-dir>/<branch>   (WORKTREE_BASE in ~/.kibana-dev.conf)"
   exit 1
 fi
 

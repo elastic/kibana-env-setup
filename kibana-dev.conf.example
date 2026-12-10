@@ -9,14 +9,18 @@
 # ============================================================
 
 # ── Paths ────────────────────────────────────────────────
+# The folder the three paths below default to. Change this one line
+# to move all of them, or set any of them on its own.
+# DEV_ROOT="$HOME/Documents/Development"
+
 # Where your Kibana repo is cloned
-# KIBANA_MAIN_DIR="$HOME/Documents/Development/kibana"
+# KIBANA_MAIN_DIR="$DEV_ROOT/kibana"
 
 # Where git worktrees are created (one per feature branch)
-# WORKTREE_BASE="$HOME/Documents/Development/worktrees"
+# WORKTREE_BASE="$DEV_ROOT/worktrees"
 
 # Where ES stores its data (outside the repo to avoid git noise)
-# ES_DATA_BASE="$HOME/Documents/Development/es_data"
+# ES_DATA_BASE="$DEV_ROOT/es_data"
 
 # ── Ports ────────────────────────────────────────────────
 # kibana-main — permanent session, always running on main branch

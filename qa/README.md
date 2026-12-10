@@ -202,10 +202,10 @@ If you must restart Kibana before a capture and hit the macOS FSEvents limit
 config:
 
 ```bash
-~/dev-start.sh restart feat --no-watch
+./dev-start.sh restart feat --no-watch
 ```
 
-The next normal `~/dev-start.sh restart feat` restores hot-reload. Agents running
+The next normal `./dev-start.sh restart feat` restores hot-reload. Agents running
 QA should use this flag when needed; they should not persist `--no-watch` in
 `~/.kibana-dev.conf`.
 

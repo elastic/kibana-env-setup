@@ -41,7 +41,7 @@ export const defaultProbes: Probes = {
       execFile('docker', ['info'], { timeout: 8000 }, (error) => {
         resolve(
           error
-            ? { ok: false, detail: 'Docker is not running or not installed. Start Docker Desktop.' }
+            ? { ok: false, detail: 'Docker is not running or not installed. Start Docker Desktop or Rancher Desktop.' }
             : { ok: true, detail: 'Docker daemon is running' }
         );
       });
