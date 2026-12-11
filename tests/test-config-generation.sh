@@ -25,8 +25,8 @@ BOLD='\033[1m'
 NC='\033[0m'
 
 # Extract functions from dev-start.sh
-eval "$(sed -n '/^generate_kibana_dev_yml()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
-eval "$(sed -n '/^generate_remote_kibana_dev_yml()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
+load_fn generate_kibana_dev_yml
+load_fn generate_remote_kibana_dev_yml
 
 
 # ══════════════════════════════════════════════════════════
@@ -224,9 +224,9 @@ it "port stays consistent after local→remote→local"
 #  SERVERLESS CONFIG (--serverless flag)
 # ══════════════════════════════════════════════════════════
 
-eval "$(sed -n '/^generate_serverless_kibana_dev_yml()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
-eval "$(sed -n '/^get_serverless_type()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
-eval "$(sed -n '/^parse_serverless_flag()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
+load_fn generate_serverless_kibana_dev_yml
+load_fn get_serverless_type
+load_fn parse_serverless_flag
 
 describe "generate_serverless_kibana_dev_yml"
 

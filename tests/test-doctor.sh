@@ -28,7 +28,7 @@ FEAT_KIBANA_PORT=5601; FEAT_ES_PORT=9200; MAIN_KIBANA_PORT=5602; MAIN_ES_PORT=92
 FEAT_HOST=localhost; MAIN_HOST=localhost
 port_in_use() { return 1; }
 
-eval "$(sed -n '/^cmd_doctor()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
+load_fn cmd_doctor
 
 describe "doctor"
 

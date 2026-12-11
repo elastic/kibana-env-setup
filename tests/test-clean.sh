@@ -24,9 +24,9 @@ STATE_FILE="$TEST_DIR/kibana-dev-state"
 MAIN_DATA_FOLDER="main-cluster"
 
 # Extract cmd_clean from dev-start.sh
-eval "$(sed -n '/^cmd_clean()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
-eval "$(sed -n '/^offer_delete_es_data()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
-eval "$(sed -n '/^clean_orphans()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
+load_fn cmd_clean
+load_fn offer_delete_es_data
+load_fn clean_orphans
 
 
 # ══════════════════════════════════════════════════════════

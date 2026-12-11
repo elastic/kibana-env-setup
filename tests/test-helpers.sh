@@ -33,6 +33,21 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# load_fn <name>: define a function from the real code (dev-start.sh, lib/ or commands/), so the
+# tests exercise what ships and not a copy.
+load_fn() {
+  local name="$1" file
+  for file in "$PROJECT_DIR/dev-start.sh" "$PROJECT_DIR"/lib/*.sh "$PROJECT_DIR"/commands/*.sh; do
+    [[ -f "$file" ]] || continue
+    if grep -q "^${name}()" "$file"; then
+      eval "$(sed -n "/^${name}()/,/^}/p" "$file")"
+      return 0
+    fi
+  done
+  echo "load_fn: function '$name' not found" >&2
+  return 1
+}
+
 # ── Assertion functions ───────────────────────────────────
 
 # describe <suite-name>

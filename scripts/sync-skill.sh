@@ -40,6 +40,8 @@ SCRIPTS=(
   config/kibana-remote-es.yml.example
   config/kibana.dev.yml.template.example
 )
+# Folders dev-start.sh loads at start; copied with their structure (scripts/lib, scripts/commands).
+SCRIPT_DIRS=(lib commands)
 
 # ── COLOURS ───────────────────────────────────────────────
 GREEN='\033[0;32m'
@@ -81,6 +83,9 @@ if [[ "${1:-}" == "--dry-run" ]]; then
     for s in "${SCRIPTS[@]}"; do
       echo "  ${GREEN}+${NC} scripts/${s:t}"
     done
+    for d in "${SCRIPT_DIRS[@]}"; do
+      echo "  ${GREEN}+${NC} scripts/$d/"
+    done
   else
     # Use diff to show what would change (skill content)
     diff -rq "$SKILL_SRC" "$SKILL_DEST" --exclude scripts 2>/dev/null || true
@@ -92,11 +97,17 @@ if [[ "${1:-}" == "--dry-run" ]]; then
         echo "Files differ: scripts/${s:t}"
       fi
     done
+    for d in "${SCRIPT_DIRS[@]}"; do
+      diff -rq "$SCRIPT_DIR/$d" "$SKILL_DEST/scripts/$d" 2>/dev/null || echo "Folder differs or is new: scripts/$d/"
+    done
     # Check if everything is in sync
     local_changes=false
     diff -rq "$SKILL_SRC" "$SKILL_DEST" --exclude scripts &>/dev/null || local_changes=true
     for s in "${SCRIPTS[@]}"; do
       [[ -f "$SKILL_DEST/scripts/${s:t}" ]] && diff -q "$SCRIPT_DIR/$s" "$SKILL_DEST/scripts/${s:t}" &>/dev/null || local_changes=true
+    done
+    for d in "${SCRIPT_DIRS[@]}"; do
+      diff -rq "$SCRIPT_DIR/$d" "$SKILL_DEST/scripts/$d" &>/dev/null || local_changes=true
     done
     if [[ "$local_changes" == false ]]; then
       echo "${GREEN}✓ Already in sync — no changes needed.${NC}"
@@ -118,8 +129,9 @@ mkdir -p "$SKILL_DEST/scripts"
 # Copy skill files (SKILL.md, references/) — delete stale files, but skip scripts/
 rsync -av --delete --exclude scripts "$SKILL_SRC/" "$SKILL_DEST/"
 
-# Clean scripts/ so removed scripts don't linger (|| true: glob fails in zsh if empty)
-rm -f "$SKILL_DEST"/scripts/* 2>/dev/null || true
+# Clean scripts/ (files and lib/, commands/) so removed scripts don't linger
+# (|| true: glob fails in zsh if empty)
+rm -rf "$SKILL_DEST"/scripts/* 2>/dev/null || true
 
 # Copy scripts from project root into scripts/ subfolder
 for s in "${SCRIPTS[@]}"; do
@@ -128,6 +140,14 @@ for s in "${SCRIPTS[@]}"; do
     echo "  scripts/${s:t}"
   else
     echo "  ${YELLOW}⚠ Missing: $s${NC}"
+  fi
+done
+for d in "${SCRIPT_DIRS[@]}"; do
+  if [[ -d "$SCRIPT_DIR/$d" ]]; then
+    cp -R "$SCRIPT_DIR/$d" "$SKILL_DEST/scripts/$d"
+    echo "  scripts/$d/"
+  else
+    echo "  ${YELLOW}⚠ Missing folder: $d${NC}"
   fi
 done
 

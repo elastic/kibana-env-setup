@@ -2,6 +2,19 @@
 
 [← Back to the README](../README.md)
 
+## Code layout
+
+`dev-start.sh` is a short entry point. It finds its own folder, loads `lib/` (settings first, then colors and shared helpers) and every file in `commands/`, then routes the command.
+
+| Folder | What goes there |
+|---|---|
+| `lib/` | Shared code: `config.sh` (settings and defaults), `colors.sh`, `state.sh`, `ports.sh`, `kibana-config.sh` (generates `kibana.dev.yml`), `docker.sh`, `versions.sh`, `tmux.sh` (session layout) |
+| `commands/` | One file per command, named after it (`switch.sh` defines `cmd_switch`), plus helpers only that command uses |
+| `scripts/` | Standalone helpers: `kbn-start.sh`, `run-data.sh`, `run-checks.sh`, `generate-monitors.js`, `sync-skill.sh` |
+| `config/` | `kibana.dev.yml.template` and the `.example` files |
+
+To add a command: create `commands/<name>.sh` with a `cmd_<name>` function and add one line to the router at the bottom of `dev-start.sh` (and to `commands/help.sh`). Tests load real functions with `load_fn <name>` from `tests/test-helpers.sh`, wherever the function lives.
+
 ## Tests
 
 The project includes a test suite that validates config generation, remote ES detection, credential parsing, argument parsing, and port assignment logic. Run it with:

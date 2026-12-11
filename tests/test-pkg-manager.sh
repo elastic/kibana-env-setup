@@ -10,7 +10,7 @@
 _SELF_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")")" && pwd)"
 source "$_SELF_DIR/test-helpers.sh"
 
-eval "$(sed -n '/^detect_pkg_manager()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
+load_fn detect_pkg_manager
 
 describe "detect_pkg_manager"
 

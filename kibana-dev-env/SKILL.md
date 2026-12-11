@@ -92,7 +92,9 @@ read `config/kibana.dev.yml` for the correct port, then use it for all API calls
 ## Architecture
 
 ```
-dev-start.sh (CLI router)
+dev-start.sh (entry point: loads lib/ and commands/, then routes the command)
+  ├── lib/                    (settings, colors, ports, tmux layout, kibana.dev.yml generation, Docker cleanup)
+  ├── commands/               (one file per command: switch.sh, new.sh, restart.sh, doctor.sh, ...)
   ├── scripts/kbn-start.sh    (bootstrap ES + Kibana in tmux panes)
   ├── scripts/run-checks.sh   (scoped lint / typecheck / jest)
   └── scripts/run-data.sh     (SLO + synthetics data ingestion + failure scenarios + full reset)
