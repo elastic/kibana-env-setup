@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import Path from 'node:path';
 import { Runner, runDataCommand } from '../core/runner.ts';
 import type { CommandFor } from '../core/runner.ts';
-import { serversAsSet } from '../core/servers.ts';
+import { STARTUP_WINDOW_MINUTES, serversAsSet, serversStarting } from '../core/servers.ts';
+import type { Job } from '../core/types.ts';
 import { createService } from '../server/service.ts';
 import { CONFIG, okProbes, waitFor } from './helpers.ts';
 
@@ -50,7 +51,7 @@ test('start runs a job that passes the worktree folder, and the job can be liste
   assert.match(job.log.join('\n'), new RegExp(`ran dev-start restart ${CONFIG.path.replace(/[/\\.]/g, '\\$&')} --no-attach`));
   // The Jobs list shows every job: a servers job must not break it.
   const view = service.getJob(job.id);
-  assert.match(view.nextSteps.join(' '), /Done/);
+  assert.match(view.nextSteps.join(' '), /Launched.*starting/);
   assert.ok(service.listJobs(20).some((j) => j.id === job.id));
 });
 
@@ -93,6 +94,46 @@ test('a running start or stop cannot be cancelled, so it never ends half done', 
   assert.throws(() => service.stopJob(job.id), /cannot be cancelled/);
   assert.equal(job.status, 'running');
   runner.stopAll();
+});
+
+const ended = (minutesAgo: number, now: number) => new Date(now - minutesAgo * 60_000).toISOString();
+
+test('Kibana counts as starting after a launched start, until it answers or the window passes', () => {
+  const now = Date.parse('2026-12-11T12:00:00Z');
+  const start = (minutesAgo: number, status: Job['status'] = 'succeeded') => ({
+    setId: 'servers:start',
+    worktree: 'a',
+    status,
+    endedAt: ended(minutesAgo, now),
+  });
+  assert.equal(serversStarting([start(2)], 'a', false, now), true);
+  assert.equal(serversStarting([start(2)], 'a', true, now), false, 'Kibana answers: no longer starting');
+  assert.equal(serversStarting([start(STARTUP_WINDOW_MINUTES + 1)], 'a', false, now), false, 'window over: plain down');
+  assert.equal(serversStarting([start(2, 'failed')], 'a', false, now), false, 'a launch that failed is not starting');
+  assert.equal(serversStarting([start(2)], 'b', false, now), false, 'another worktree');
+  assert.equal(serversStarting([], 'a', false, now), false);
+});
+
+test('a stop after the start ends the starting state', () => {
+  const now = Date.parse('2026-12-11T12:00:00Z');
+  const jobs = [
+    { setId: 'servers:start', worktree: 'a', status: 'succeeded' as const, endedAt: ended(3, now) },
+    { setId: 'servers:stop', worktree: 'a', status: 'succeeded' as const, endedAt: ended(1, now) },
+  ];
+  assert.equal(serversStarting(jobs, 'a', false, now), false);
+});
+
+test('colour codes from dev-start.sh are removed from the job log', async () => {
+  const coloured: CommandFor = () => ({
+    cmd: 'sh',
+    args: ['-c', "printf '\\033[1mRestarting\\033[0m \\033[0;34m->\\033[0m done\\n'"],
+    cwd: process.cwd(),
+  });
+  const { runner, service } = makeService(CONFIG, okProbes, coloured);
+  await service.serversAction('start', CONFIG.name);
+  const job = runner.list()[0];
+  await waitFor(job, (j) => j.status !== 'running');
+  assert.deepEqual(job.log, ['Restarting -> done']);
 });
 
 test('the worktree list says whether ES answers, and about Docker for serverless worktrees only', async () => {

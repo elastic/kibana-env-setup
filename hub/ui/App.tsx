@@ -29,7 +29,7 @@ import type {
   Worktree,
 } from './api.ts';
 import { scenarioState } from '../core/scenarios.ts';
-import { isServersSetId } from '../core/servers.ts';
+import { isServersSetId, serversStarting } from '../core/servers.ts';
 import { AgentBuilderPanel } from './components/AgentBuilderPanel.tsx';
 import { GET_STARTED_SETS, GetStarted, type GetStartedStep } from './components/GetStarted.tsx';
 import { JobPanel } from './components/JobPanel.tsx';
@@ -211,12 +211,16 @@ export function App() {
       await loadJobs();
     });
 
-  // While a start or stop runs, check the worktree's status more often than the usual 15 s.
+  // Launched, but Kibana is not answering yet: shown as "starting" instead of "down".
+  const serversStartingNow = current ? serversStarting(jobs, current.name, current.kibanaUp) : false;
+
+  // While a start or stop runs, or Kibana is coming up, check the status more often than every 15 s.
+  const fastStatus = serversWorking || serversStartingNow;
   useEffect(() => {
-    if (!serversWorking) return;
+    if (!fastStatus) return;
     const timer = setInterval(() => loadWorktrees().catch(() => {}), JOB_POLL_MS);
     return () => clearInterval(timer);
-  }, [serversWorking, loadWorktrees]);
+  }, [fastStatus, loadWorktrees]);
 
   const runScenario = (scenario: Scenario, action: 'break' | 'fix') =>
     withBusy(`scenario-${scenario.id}`, async () => {
@@ -317,6 +321,7 @@ export function App() {
               key="kibana"
               worktree={current}
               working={serversWorking}
+              starting={serversStartingNow}
               onStart={() => serversAction('start')}
               onStop={() => serversAction('stop')}
             />
@@ -331,7 +336,7 @@ export function App() {
             onChange={(e) => setSelected(e.target.value)}
             options={worktrees.map((w) => ({
               value: w.name,
-              text: `${w.name} :${w.kibanaPort}${w.kibanaUp ? '' : ' (down)'}${w.isRemote ? ' · remote' : ''}${w.isServerless ? ' · serverless' : ''}`,
+              text: `${w.name} :${w.kibanaPort}${w.kibanaUp ? '' : serversStarting(jobs, w.name, w.kibanaUp) ? ' (starting)' : ' (down)'}${w.isRemote ? ' · remote' : ''}${w.isServerless ? ' · serverless' : ''}`,
             }))}
           />,
         ]}

@@ -3,12 +3,27 @@ import { EuiButton, EuiButtonEmpty, EuiFlexGroup, EuiFlexItem, EuiHealth, EuiPop
 import type { Worktree } from '../api.ts';
 
 /** One status line: a colour dot, the name and, when something is wrong, one plain sentence. */
-function Status({ ok, label, problem }: { ok: boolean | undefined; label: string; problem?: string }) {
+function Status({
+  ok,
+  label,
+  problem,
+  starting,
+  startingNote,
+}: {
+  ok: boolean | undefined;
+  label: string;
+  problem?: string;
+  /** On its way up: a warning dot instead of the red one, and no problem text. */
+  starting?: boolean;
+  /** Say it in words too (once per menu, not on every line). */
+  startingNote?: boolean;
+}) {
   if (ok === undefined) return null;
+  const note = starting ? (startingNote ? 'Starting. The first start can take several minutes.' : undefined) : !ok ? problem : undefined;
   return (
-    <EuiHealth color={ok ? 'success' : 'danger'}>
+    <EuiHealth color={ok ? 'success' : starting ? 'warning' : 'danger'}>
       {label}
-      {!ok && problem ? <EuiText size="xs" color="subdued">{problem}</EuiText> : null}
+      {note ? <EuiText size="xs" color="subdued">{note}</EuiText> : null}
     </EuiHealth>
   );
 }
@@ -20,12 +35,15 @@ function Status({ ok, label, problem }: { ok: boolean | undefined; label: string
 export function ServersMenu({
   worktree,
   working,
+  starting,
   onStart,
   onStop,
 }: {
   worktree: Worktree;
   /** A start or stop is running in this worktree. */
   working: boolean;
+  /** A start launched fine and Kibana is not answering yet. */
+  starting: boolean;
   onStart: () => void;
   onStop: () => void;
 }) {
@@ -41,13 +59,15 @@ export function ServersMenu({
       panelStyle={{ minWidth: 280 }}
       button={
         <EuiButtonEmpty size="s" iconType="chevronSingleDown" iconSide="right" onClick={() => setOpen((o) => !o)}>
-          <EuiHealth color={worktree.kibanaUp ? 'success' : 'subdued'}>{worktree.kibanaUp ? 'Kibana up' : 'Kibana down'}</EuiHealth>
+          <EuiHealth color={worktree.kibanaUp ? 'success' : starting ? 'warning' : 'subdued'}>
+            {worktree.kibanaUp ? 'Kibana up' : starting ? 'Kibana starting…' : 'Kibana down'}
+          </EuiHealth>
         </EuiButtonEmpty>
       }
     >
       <EuiFlexGroup direction="column" gutterSize="s">
         <EuiFlexItem>
-          <Status ok={worktree.kibanaUp} label="Kibana" />
+          <Status ok={worktree.kibanaUp} label="Kibana" starting={starting} startingNote />
           {worktree.kibanaUp && (
             <EuiText size="xs">
               <a href={worktree.kibanaUrl} target="_blank" rel="noreferrer">
@@ -57,7 +77,7 @@ export function ServersMenu({
           )}
         </EuiFlexItem>
         <EuiFlexItem>
-          <Status ok={worktree.esUp} label="Elasticsearch" />
+          <Status ok={worktree.esUp} label="Elasticsearch" starting={starting} />
         </EuiFlexItem>
         <EuiFlexItem>
           <Status
@@ -71,8 +91,8 @@ export function ServersMenu({
             <EuiFlexItem grow={false}>
               <EuiButton
                 size="s"
-                fill={!worktree.kibanaUp}
-                iconType={worktree.kibanaUp ? 'refresh' : 'play'}
+                fill={!worktree.kibanaUp && !starting}
+                iconType={worktree.kibanaUp || starting ? 'refresh' : 'play'}
                 isLoading={working}
                 isDisabled={working || dockerDown}
                 onClick={() => {
@@ -80,7 +100,7 @@ export function ServersMenu({
                   onStart();
                 }}
               >
-                {worktree.kibanaUp ? 'Restart' : 'Start'}
+                {worktree.kibanaUp || starting ? 'Restart' : 'Start'}
               </EuiButton>
             </EuiFlexItem>
             <EuiFlexItem grow={false}>
@@ -88,7 +108,7 @@ export function ServersMenu({
                 size="s"
                 color="text"
                 iconType="stop"
-                isDisabled={working || allDown}
+                isDisabled={working || (allDown && !starting)}
                 onClick={() => {
                   setOpen(false);
                   onStop();

@@ -207,7 +207,9 @@ export class Runner {
   }
 
   appendLog(job: Job, line: string, config: WorktreeConfig): void {
-    const safe = config.password.length >= 4 ? line.split(config.password).join('***') : line;
+    // dev-start.sh colours its output for a terminal; the page's log box shows the codes as text.
+    const plain = line.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+    const safe = config.password.length >= 4 ? plain.split(config.password).join('***') : plain;
     job.log.push(safe);
     if (job.log.length > this.maxLogLines) job.log.splice(0, job.log.length - this.maxLogLines);
   }

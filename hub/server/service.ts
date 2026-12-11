@@ -113,7 +113,11 @@ export function createService(deps: HubDeps) {
     job.status === 'running'
       ? ['Still working. The output below updates as it runs.']
       : job.status === 'succeeded'
-        ? ['Done. Kibana can take a few minutes to answer after a start; the page shows it up once it does.']
+        ? [
+            job.setId === 'servers:start'
+              ? 'Launched. Kibana can take a few minutes to answer: the menu at the top shows "Kibana starting…", then "Kibana up".'
+              : 'Done. The menu at the top shows Kibana and ES as down.',
+          ]
         : [`It did not finish: ${job.error ?? 'see the output above'}.`];
 
   const fullJob = (job: Job, tail?: number) => ({
