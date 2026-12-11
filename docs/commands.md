@@ -23,7 +23,7 @@
 ./dev-start.sh status                     # health check — ping ES + Kibana for all sessions
 ./dev-start.sh stop                       # stop ES + Kibana in every session (sessions, worktrees, data stay)
 ./dev-start.sh stop feat                  # stop one: main | feat | <branch>
-./dev-start.sh restart main               # restart ES + Kibana in kibana-main
+./dev-start.sh restart main               # restart ES + Kibana in kibana-main, then attach (an Error from kbn-start is shown instead; --no-attach skips attaching)
 ./dev-start.sh restart feat               # restart ES + Kibana in kibana-feat
 ./dev-start.sh restart slo-crash          # restart a hotfix session
 ./dev-start.sh restart feat --no-watch    # one-off restart without file watcher (QA / FSEvents workaround)

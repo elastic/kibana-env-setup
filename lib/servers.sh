@@ -31,13 +31,46 @@ require_docker_for_session() {
   fi
 }
 
-# After kbn-start was typed into a session's left pane, watch its first seconds. kbn-start
-# reports problems as "Error: ..." lines (Docker not running, wrong Node, ...). Show them here
-# instead of leaving the reason in a pane nobody opened. Always print how to follow the rest.
-# $1 session  $2 target as typed by the user (for the attach hint)
+# Type kbn-start into the left pane of a session whose servers are stopped (the pane sits at a
+# shell prompt). Used by restart (after stopping) and by kdev/main (idle session, nothing to stop).
+# $1 session  $2 Kibana port  $3 ES port  $4 host  $5 data folder  $6 no_watch (true|false)
+launch_session_servers() {
+  local session="$1" kibana_port="$2" es_port="$3" host="$4" data_folder="$5" no_watch="${6:-false}"
+
+  # Clear the pane so a later look at it only sees this start, not an old error.
+  tmux send-keys -t "${session}:servers.0" C-l
+  sleep 1
+  tmux clear-history -t "${session}:servers.0" 2>/dev/null
+
+  echo "${BLUE}→${NC} Launching kbn-start..."
+  local kbn_start_cmd="$KBN_START $data_folder --kibana-port $kibana_port --es-port $es_port --host $host"
+  if [[ "$no_watch" == true ]]; then
+    kbn_start_cmd="KBN_EXTRA_ARGS=\"${KBN_EXTRA_ARGS} --no-watch\" $kbn_start_cmd"
+    echo "${YELLOW}ℹ${NC}  Using --no-watch for this start only (file watcher disabled)"
+  fi
+  tmux send-keys -t "${session}:servers.0" "$kbn_start_cmd" Enter
+}
+
+# After launch_session_servers: attach so the person sees the startup live, or, when not
+# attaching, check the first seconds for an error.
+# $1 session  $2 target as typed by the user  $3 attach (true|false)
+finish_session_launch() {
+  local session="$1" target="$2" attach="${3:-false}"
+  # tmux cannot attach from a script or a pipe, so attaching needs a terminal.
+  if [[ "$attach" == true ]] && have_terminal; then
+    tmux_attach "$session"
+  else
+    watch_session_launch "$session" "$target"
+  fi
+}
+
+# Watch the first seconds of a launch. kbn-start reports problems as "Error: ..." lines (Docker
+# not running, wrong Node, ...). Show them here instead of leaving the reason in a pane nobody
+# opened. Returns 1 when an error was found.
+# $1 session  $2 target as typed by the user (for the retry command)
 watch_session_launch() {
   local session="$1" target="$2" waited=0 errors=""
-  while (( waited < 20 )); do
+  while (( waited < 10 )); do
     sleep 2
     waited=$((waited + 2))
     errors=$(tmux capture-pane -p -t "${session}:servers.0" 2>/dev/null | grep -E '^Error:' | head -3)
@@ -48,11 +81,11 @@ watch_session_launch() {
     echo "${RED}✗${NC} Kibana did not start. The session says:"
     echo "$errors" | sed 's/^/    /'
     echo "  Fix that, then run ${GREEN}./dev-start.sh restart $target${NC} again."
-  else
-    echo "  Starting up (the first start can take several minutes)."
+    return 1
   fi
-  echo "  Follow it live: ${GREEN}./dev-start.sh attach $target${NC}  (press your tmux prefix, then d, to leave it running)"
 }
+
+have_terminal() { [[ -t 0 && -t 1 ]]; }
 
 # Stop ES and Kibana of one session and leave both server panes at a clean shell prompt.
 # $1 session  $2 worktree dir  $3 Kibana port  $4 ES port  $5 is_remote (true|false)

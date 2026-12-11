@@ -28,7 +28,10 @@ cmd_main() {
       echo "${GREEN}✓${NC} Session: kibana-main"
     elif session_servers_idle "kibana-main" "$MAIN_KIBANA_PORT" "$MAIN_ES_PORT"; then
       echo "${YELLOW}↩${NC} Session kibana-main exists but ES and Kibana are stopped. Starting them..."
-      cmd_restart main
+      if require_docker_for_session "$KIBANA_MAIN_DIR"; then
+        launch_session_servers "kibana-main" "$MAIN_KIBANA_PORT" "$MAIN_ES_PORT" "$MAIN_HOST" "$MAIN_DATA_FOLDER"
+        finish_session_launch "kibana-main" "main" false
+      fi
     else
       echo "${YELLOW}↩${NC} Session kibana-main already running, skipping."
     fi
@@ -58,7 +61,10 @@ cmd_main() {
     echo "${GREEN}✓${NC} Session: kibana-feat"
   elif session_servers_idle "kibana-feat" "$FEAT_KIBANA_PORT" "$FEAT_ES_PORT"; then
     echo "${YELLOW}↩${NC} Session kibana-feat exists but ES and Kibana are stopped. Starting them..."
-    cmd_restart feat
+    if require_docker_for_session "$FEAT_DIR"; then
+      launch_session_servers "kibana-feat" "$FEAT_KIBANA_PORT" "$FEAT_ES_PORT" "$FEAT_HOST" "$(echo "$FEAT_BRANCH" | sed 's|.*/||')"
+      finish_session_launch "kibana-feat" "feat" false
+    fi
   else
     echo "${YELLOW}↩${NC} Session kibana-feat already running, skipping."
   fi

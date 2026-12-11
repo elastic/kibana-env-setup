@@ -6,11 +6,13 @@
 
 cmd_restart() {
   local no_watch=false
+  local attach=true
   local target=""
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --no-watch) no_watch=true; shift ;;
+      --no-attach) attach=false; shift ;;
       *)
         if [[ -z "$target" ]]; then
           target="$1"
@@ -123,21 +125,7 @@ cmd_restart() {
 
   stop_session_servers "$session" "$dir" "$kibana_port" "$es_port" "$is_remote"
 
-  # Clear the pane so watch_session_launch only sees this start, not an old error.
-  tmux send-keys -t "${session}:servers.0" C-l
-  sleep 1
-  tmux clear-history -t "${session}:servers.0" 2>/dev/null
-
-  # Re-launch kbn-start in the left pane
-  echo "${BLUE}→${NC} Re-launching kbn-start..."
-  local kbn_start_cmd="$KBN_START $data_folder --kibana-port $kibana_port --es-port ${es_port} --host $host"
-  if [[ "$no_watch" == true ]]; then
-    kbn_start_cmd="KBN_EXTRA_ARGS=\"${KBN_EXTRA_ARGS} --no-watch\" $kbn_start_cmd"
-    echo "${YELLOW}ℹ${NC}  Using --no-watch for this restart only (file watcher disabled)"
-  fi
-  tmux send-keys -t "${session}:servers.0" \
-    "$kbn_start_cmd" \
-    Enter
+  launch_session_servers "$session" "$kibana_port" "$es_port" "$host" "$data_folder" "$no_watch"
 
   echo ""
   echo "${GREEN}✓${NC} Restart initiated for ${BOLD}$session${NC}"
@@ -147,6 +135,6 @@ cmd_restart() {
     echo "   Kibana  → http://localhost:${kibana_port}"
     echo "   ES      → http://localhost:${es_port}"
   fi
-  watch_session_launch "$session" "$target"
   echo ""
+  finish_session_launch "$session" "$target" "$attach"
 }
