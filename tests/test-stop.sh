@@ -47,6 +47,7 @@ stop_fleet_containers() { echo "$1" >> "$FLEET_LOG"; }
 load_fn read_session_ports
 load_fn branch_to_session
 load_fn session_dir
+load_fn session_for_dir
 load_fn cmd_stop
 
 describe "stop"
@@ -92,6 +93,31 @@ it "stops them for an already stopped session too"
   cmd_stop pr-review >/dev/null 2>&1
   assert_eq "$WORKTREE_BASE/pr-review" "$(cat "$FLEET_LOG")"
   IDLE=""
+
+it "finds the session of a worktree folder, including main and feat"
+  assert_eq "kibana-pr-review" "$(session_for_dir "$WORKTREE_BASE/pr-review")"
+
+it "finds main by its folder"
+  assert_eq "kibana-main" "$(session_for_dir "$KIBANA_MAIN_DIR")"
+
+it "finds feat by the folder in the state file, and ignores a trailing slash"
+  assert_eq "kibana-feat" "$(session_for_dir "$WORKTREE_BASE/my-feat/")"
+
+it "finds nothing for a folder no session runs"
+  assert_eq "" "$(session_for_dir "$TEST_DIR/elsewhere")"
+
+it "stop <folder> stops only that worktree's session"
+  : > "$STOP_LOG"
+  cmd_stop "$WORKTREE_BASE/pr-review" >/dev/null 2>&1
+  assert_eq "kibana-pr-review 5603 9202 false" "$(cat "$STOP_LOG")"
+
+it "stop <folder> says so, and fails, when no session runs it"
+  output=$(cmd_stop "$TEST_DIR/elsewhere" 2>&1)
+  code=$?
+  assert_contains "$output" "No tmux session runs the worktree"
+
+it "returns a failure for it"
+  assert_exit_code 1 $code
 
 it "says so when the session is not running"
   output=$(cmd_stop no-such-branch 2>&1)

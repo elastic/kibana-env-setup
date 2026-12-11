@@ -38,6 +38,25 @@ cmd_restart() {
     return 1
   fi
 
+  # A worktree folder (what the data hub passes): find its session, then go on as if the
+  # session had been named, so main and feat keep their own hosts and data folders.
+  local given_dir=""
+  if [[ "$target" == /* ]]; then
+    local found
+    given_dir="${target%/}"
+    found=$(session_for_dir "$target")
+    if [[ -z "$found" ]]; then
+      echo "${RED}Error:${NC} No tmux session runs the worktree $target."
+      echo "  Create one with ${GREEN}./dev-start.sh new <branch>${NC} or see ${GREEN}./dev-start.sh list${NC}."
+      return 1
+    fi
+    case "$found" in
+      kibana-main) target="main" ;;
+      kibana-feat) target="feat" ;;
+      *)           target="${found#kibana-}" ;;
+    esac
+  fi
+
   # Resolve target → session name + directory
   local session="" dir=""
   case "$target" in
@@ -62,6 +81,7 @@ cmd_restart() {
       dir="$WORKTREE_BASE/$short_name"
       ;;
   esac
+  [[ -n "$given_dir" ]] && dir="$given_dir"
 
   # Verify the session exists
   if ! tmux has-session -t "$session" 2>/dev/null; then

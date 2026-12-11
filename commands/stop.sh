@@ -27,6 +27,19 @@ session_dir() {
   fi
 }
 
+# The running kibana-* session whose worktree is the folder $1 (empty when there is none).
+# restart and stop accept a folder, which is how the data hub names a worktree.
+session_for_dir() {
+  local want="${1%/}" s
+  for s in $(tmux list-sessions -F '#S' 2>/dev/null | grep '^kibana-'); do
+    if [[ "$(session_dir "$s")" == "$want" ]]; then
+      echo "$s"
+      return 0
+    fi
+  done
+  return 0
+}
+
 cmd_stop() {
   local target="${1:-all}" sessions s dir yml stopped=0 already=0
   local kibana_port es_port is_remote
@@ -35,6 +48,14 @@ cmd_stop() {
     all)  sessions=$(tmux list-sessions -F '#S' 2>/dev/null | grep '^kibana-') ;;
     main) sessions="kibana-main" ;;
     feat) sessions="kibana-feat" ;;
+    /*)
+      sessions=$(session_for_dir "$target")
+      if [[ -z "$sessions" ]]; then
+        echo "${RED}Error:${NC} No tmux session runs the worktree $target."
+        echo "  Create one with ${GREEN}./dev-start.sh new <branch>${NC} or see ${GREEN}./dev-start.sh list${NC}."
+        return 1
+      fi
+      ;;
     *)    sessions=$(branch_to_session "$target") ;;
   esac
 
