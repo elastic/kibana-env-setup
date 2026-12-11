@@ -7,6 +7,8 @@ export interface SetStep {
    * (UI, agent) can pick a set but can never supply its own command.
    */
   args: string[];
+  /** Which script gets the arguments. Defaults to run-data.sh; only the hub itself sets 'dev-start'. */
+  program?: 'run-data' | 'dev-start';
   /** true: the command keeps ingesting until it is stopped. Must be the last step. */
   longRunning: boolean;
 }

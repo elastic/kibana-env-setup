@@ -114,6 +114,9 @@ async function handleApi(
       path === '/scenarios/break' ? await service.breakScenario(scenarioId, worktree) : await service.fixScenario(scenarioId, worktree)
     );
   }
+  if (method === 'POST' && (path === '/servers/start' || path === '/servers/stop')) {
+    return send(res, 200, await service.serversAction(path === '/servers/start' ? 'start' : 'stop', requireString(body.worktree, 'worktree')));
+  }
   if (method === 'POST' && path === '/agent-builder/setup') {
     return send(res, 200, await service.setupAgentBuilder(requireString(body.worktree, 'worktree')));
   }

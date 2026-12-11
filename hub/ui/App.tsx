@@ -9,7 +9,6 @@ import {
   EuiFlyoutBody,
   EuiFlyoutHeader,
   EuiGlobalToastList,
-  EuiHealth,
   EuiPageTemplate,
   EuiSelect,
   EuiSpacer,
@@ -30,6 +29,7 @@ import type {
   Worktree,
 } from './api.ts';
 import { scenarioState } from '../core/scenarios.ts';
+import { isServersSetId } from '../core/servers.ts';
 import { AgentBuilderPanel } from './components/AgentBuilderPanel.tsx';
 import { GET_STARTED_SETS, GetStarted, type GetStartedStep } from './components/GetStarted.tsx';
 import { JobPanel } from './components/JobPanel.tsx';
@@ -37,6 +37,7 @@ import { NextSteps } from './components/NextSteps.tsx';
 import { ResourcesPanel } from './components/ResourcesPanel.tsx';
 import { RowList } from './components/Row.tsx';
 import { ScenarioCard } from './components/ScenarioCard.tsx';
+import { ServersMenu } from './components/ServersMenu.tsx';
 import { SetRow } from './components/SetRow.tsx';
 import { SyntheticsPanel } from './components/SyntheticsPanel.tsx';
 
@@ -188,10 +189,34 @@ export function App() {
     jobs.some((j) => j.setId === setId && j.worktree === selected && j.status === 'running');
   const setTitle = (id: string) => sets.find((s) => s.id === id)?.title ?? id;
   const jobTitle = (job: JobView) =>
-    job.scenario
+    isServersSetId(job.setId)
+      ? job.setId === 'servers:start'
+        ? 'Start Kibana and ES'
+        : 'Stop Kibana and ES'
+      : job.scenario
       ? `${job.scenario.action === 'break' ? 'Break' : 'Fix'}: ${scenarios.find((s) => s.id === job.scenario!.id)?.title ?? job.scenario.id}`
       : setTitle(job.setId);
   const runningJobs = jobs.filter((j) => j.status === 'running').length;
+  const serversWorking =
+    Boolean(busy.servers) || jobs.some((j) => j.status === 'running' && isServersSetId(j.setId) && j.worktree === selected);
+
+  const serversAction = (action: 'start' | 'stop') =>
+    withBusy('servers', async () => {
+      const result = action === 'start' ? await api.startServers(selected) : await api.stopServers(selected);
+      toast(
+        result.started ? (action === 'start' ? 'Starting Kibana and ES' : 'Stopping Kibana and ES') : 'Could not start',
+        result.started ? 'success' : 'warning',
+        result.nextSteps.join(' ')
+      );
+      await loadJobs();
+    });
+
+  // While a start or stop runs, check the worktree's status more often than the usual 15 s.
+  useEffect(() => {
+    if (!serversWorking) return;
+    const timer = setInterval(() => loadWorktrees().catch(() => {}), JOB_POLL_MS);
+    return () => clearInterval(timer);
+  }, [serversWorking, loadWorktrees]);
 
   const runScenario = (scenario: Scenario, action: 'break' | 'fix') =>
     withBusy(`scenario-${scenario.id}`, async () => {
@@ -270,7 +295,7 @@ export function App() {
   const disabledReason = !current
     ? 'Pick a worktree first.'
     : !current.kibanaUp
-      ? `Kibana is not running in ${current.name}. Start it with ./dev-start.sh (in the kibana-env-setup folder) first.`
+      ? `Kibana is not running in ${current.name}. Start it from the status menu at the top right of this page.`
       : undefined;
 
   const agentResult = agentSetup?.worktree === current?.name ? agentSetup : undefined;
@@ -288,15 +313,13 @@ export function App() {
             {runningJobs > 0 ? `Jobs · ${runningJobs} running` : 'Jobs'}
           </EuiButtonEmpty>,
           current ? (
-            <EuiHealth key="kibana" color={current.kibanaUp ? 'success' : 'subdued'}>
-              {current.kibanaUp ? (
-                <a href={current.kibanaUrl} target="_blank" rel="noreferrer">
-                  Kibana up
-                </a>
-              ) : (
-                'Kibana down'
-              )}
-            </EuiHealth>
+            <ServersMenu
+              key="kibana"
+              worktree={current}
+              working={serversWorking}
+              onStart={() => serversAction('start')}
+              onStop={() => serversAction('stop')}
+            />
           ) : (
             <span key="kibana" />
           ),

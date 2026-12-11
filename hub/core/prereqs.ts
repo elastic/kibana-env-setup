@@ -13,9 +13,23 @@ type ProbeResult = Omit<PrerequisiteCheck, 'requirement'>;
 export interface Probes {
   kibana(config: WorktreeConfig): Promise<ProbeResult>;
   docker(): Promise<ProbeResult>;
+  /** Optional: only the worktree status on the page uses it. */
+  es?(config: WorktreeConfig): Promise<ProbeResult>;
 }
 
 export const defaultProbes: Probes = {
+  /** Any answer from ES counts as up, even 401: the question is whether the process is there. */
+  async es(config) {
+    try {
+      const { status } = await httpGet(config.esHost, { ...config, timeoutMs: 3000 });
+      return status < 500
+        ? { ok: true, detail: 'Elasticsearch is answering' }
+        : { ok: false, detail: `Elasticsearch answered ${status}, still starting?` };
+    } catch (error) {
+      return { ok: false, detail: `Elasticsearch is not reachable (${(error as Error).message})` };
+    }
+  },
+
   async kibana(config) {
     const url = `${config.kibanaUrl}/api/status`;
     try {

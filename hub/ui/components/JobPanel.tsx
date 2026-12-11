@@ -11,13 +11,18 @@ import {
   EuiTitle,
 } from '@elastic/eui';
 import type { JobView } from '../api.ts';
+import { isServersSetId } from '../../core/servers.ts';
 import { NextSteps } from './NextSteps.tsx';
 
 const STATUS: Record<string, { color: string; label: (job: JobView) => string }> = {
   running: {
     color: 'primary',
     label: (job) =>
-      job.phase === 'ingesting' ? 'Ingesting' : `Setting up (step ${job.currentStep} of ${job.totalSteps})`,
+      isServersSetId(job.setId)
+        ? 'Working…'
+        : job.phase === 'ingesting'
+          ? 'Ingesting'
+          : `Setting up (step ${job.currentStep} of ${job.totalSteps})`,
   },
   succeeded: { color: 'success', label: () => 'Done' },
   failed: { color: 'danger', label: () => 'Failed' },
@@ -61,7 +66,8 @@ export function JobPanel({
             </EuiText>
           )}
         </EuiFlexItem>
-        {job.status === 'running' && (
+        {/* A start or stop of the servers finishes by itself; cancelling it halfway leaves a mix. */}
+        {job.status === 'running' && !isServersSetId(job.setId) && (
           <EuiFlexItem grow={false}>
             <EuiButton size="s" color="danger" iconType="stop" onClick={onStop} isLoading={stopping}>
               Stop

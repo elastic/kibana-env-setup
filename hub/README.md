@@ -31,7 +31,7 @@ Then open `http://localhost:7801/` and pick your worktree in the top right. The 
 | **Status** | Is it working? One line each for SLOs, alerts and Synthetics, with links into Kibana. Clean up and reset live here too. |
 | **Chat in Kibana** | How do I ask? Sets up Kibana's agent and lists prompts to copy. |
 
-First visit? Press **Get started** on the Get data tab: it runs `slo-healthy` and `slo-burning` and sets up the Kibana chat in one go. Each row's ⓘ has the details, and **Jobs** in the header shows progress and logs. Press Ctrl-C to stop the hub. That also stops any running ingestion.
+First visit? Press **Get started** on the Get data tab: it runs `slo-healthy` and `slo-burning` and sets up the Kibana chat in one go. Each row's ⓘ has the details, and **Jobs** in the header shows progress and logs. The **Kibana up / down** menu at the top right shows Kibana, Elasticsearch and (serverless) Docker, and has **Start / Restart** and **Stop** for the selected worktree; the output is under Jobs. It needs a tmux session for that worktree (`./dev-start.sh list`), and it is on the page only, not an MCP tool, so an agent cannot stop your Kibana. Press Ctrl-C to stop the hub. That also stops any running ingestion.
 
 Use another port with `HUB_PORT=7900 npm start`. **Restart the hub after every code change or `git pull`:** it loads its code at start.
 

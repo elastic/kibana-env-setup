@@ -22,12 +22,17 @@ export function stepEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv
   return Object.fromEntries(Object.entries(env).filter(([key]) => !/^npm_/i.test(key)));
 }
 
-/** run-data.sh must run from inside the Kibana worktree it targets. */
-export const runDataCommand: CommandFor = (step, config) => ({
-  cmd: 'zsh',
-  args: [RUN_DATA, ...step.args],
-  cwd: config.path,
-});
+const CLONE_DIR = Path.resolve(import.meta.dirname, '..', '..');
+const DEV_START = Path.join(CLONE_DIR, 'dev-start.sh');
+
+/**
+ * run-data.sh must run from inside the Kibana worktree it targets. dev-start.sh (start and stop
+ * of the servers) finds everything from its own folder, so it runs from the clone.
+ */
+export const runDataCommand: CommandFor = (step, config) =>
+  step.program === 'dev-start'
+    ? { cmd: 'zsh', args: [DEV_START, ...step.args], cwd: CLONE_DIR }
+    : { cmd: 'zsh', args: [RUN_DATA, ...step.args], cwd: config.path };
 
 export interface RunnerOptions {
   commandFor?: CommandFor;

@@ -19,6 +19,8 @@ import {
   forJob,
 } from '../core/guide.ts';
 import { setupAgentBuilder } from '../core/agent-builder.ts';
+import { isServersSetId, serversAsSet } from '../core/servers.ts';
+import type { ServersAction } from '../core/servers.ts';
 import { exploreLinks } from '../core/links.ts';
 import { checkPrerequisites, defaultProbes } from '../core/prereqs.ts';
 import type { Probes } from '../core/prereqs.ts';
@@ -107,10 +109,21 @@ export function createService(deps: HubDeps) {
     }
   };
 
+  const serversJobSteps = (job: Job): string[] =>
+    job.status === 'running'
+      ? ['Still working. The output below updates as it runs.']
+      : job.status === 'succeeded'
+        ? ['Done. Kibana can take a few minutes to answer after a start; the page shows it up once it does.']
+        : [`It did not finish: ${job.error ?? 'see the output above'}.`];
+
   const fullJob = (job: Job, tail?: number) => ({
     ...jobView(job, tail),
     explore: linksFor(job),
-    nextSteps: job.scenario ? forScenarioJob(job, getScenario(job.scenario.id)) : forJob(job, getSet(job.setId)),
+    nextSteps: job.scenario
+      ? forScenarioJob(job, getScenario(job.scenario.id))
+      : isServersSetId(job.setId)
+        ? serversJobSteps(job)
+        : forJob(job, getSet(job.setId)),
   });
 
   /** Break or fix one scenario. The same checks as for a set, plus: one job per scenario at a time. */
@@ -156,11 +169,57 @@ export function createService(deps: HubDeps) {
 
     async listWorktrees() {
       const configs = listAll();
+      // Docker only matters for serverless ES, and one answer serves every worktree.
+      const dockerUp = configs.some((c) => c.isServerless) ? (await probes.docker()).ok : undefined;
       const worktrees = await Promise.all(
-        configs.map(async (config) => ({ ...toInfo(config), kibanaUp: (await probes.kibana(config)).ok }))
+        configs.map(async (config) => {
+          const [kibana, es] = await Promise.all([probes.kibana(config), probes.es?.(config)]);
+          return {
+            ...toInfo(config),
+            kibanaUp: kibana.ok,
+            // Left out when the hub cannot tell (no ES probe, or Docker not relevant here).
+            ...(es ? { esUp: es.ok } : {}),
+            ...(config.isServerless && dockerUp !== undefined ? { dockerUp } : {}),
+          };
+        })
       );
       const up = worktrees.filter((w) => w.kibanaUp).map((w) => w.name);
       return { worktrees, nextSteps: afterListWorktrees(up, worktrees.length) };
+    },
+
+    /**
+     * Start (or restart) or stop Elasticsearch and Kibana of one worktree. Used by the page only:
+     * it is not an MCP tool, so an agent cannot stop a Kibana on a guess.
+     */
+    async serversAction(action: ServersAction, worktree: string) {
+      const config = resolve(worktree);
+      const busy = runner
+        .list()
+        .find((j) => j.status === 'running' && isServersSetId(j.setId) && j.worktree === config.name);
+      if (busy) {
+        throw new Error(`"${busy.setId.replace('servers:', '')}" is still running in ${config.name}. Wait for it to finish (see Jobs).`);
+      }
+      if (action === 'start' && config.isServerless) {
+        const docker = await probes.docker();
+        if (!docker.ok) {
+          return {
+            started: false,
+            worktree: config.name,
+            nextSteps: ['Docker is not running, and serverless ES needs it. Start Rancher Desktop (or Docker Desktop), wait until it is ready, then start again.'],
+          };
+        }
+      }
+      const job = runner.start(serversAsSet(action, config), config);
+      return {
+        started: true,
+        worktree: config.name,
+        job: jobView(job),
+        nextSteps: [
+          action === 'start'
+            ? 'Starting. Kibana takes a few minutes to come up; the page shows it as up once it answers. Output is under Jobs.'
+            : 'Stopping. Output is under Jobs.',
+        ],
+      };
     },
 
     /** The canonical name of a worktree given by name or path. Throws for unknown ones. */
@@ -203,6 +262,10 @@ export function createService(deps: HubDeps) {
     },
 
     stopJob(jobId: string) {
+      // Cancelling a start or stop halfway can leave Kibana stopped and ES running (or the reverse).
+      if (isServersSetId(runner.get(jobId).setId)) {
+        throw new Error('A start or stop of the servers cannot be cancelled: it finishes on its own within a minute or two.');
+      }
       return fullJob(runner.stop(jobId));
     },
 

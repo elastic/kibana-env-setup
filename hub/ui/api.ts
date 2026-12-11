@@ -14,6 +14,10 @@ export interface Link {
 
 export interface Worktree extends WorktreeInfo {
   kibanaUp: boolean;
+  /** Left out when the hub cannot tell. */
+  esUp?: boolean;
+  /** Only for serverless worktrees, where ES runs in Docker. */
+  dockerUp?: boolean;
 }
 
 export type { Scenario };
@@ -94,6 +98,8 @@ export const api = {
     call<RunResult>('POST', '/scenarios/break', { scenarioId, worktree }),
   fixScenario: (scenarioId: string, worktree: string) =>
     call<RunResult>('POST', '/scenarios/fix', { scenarioId, worktree }),
+  startServers: (worktree: string) => call<RunResult>('POST', '/servers/start', { worktree }),
+  stopServers: (worktree: string) => call<RunResult>('POST', '/servers/stop', { worktree }),
   setupAgentBuilder: (worktree: string) =>
     call<AgentBuilderResult>('POST', '/agent-builder/setup', { worktree }),
   // The page asks in its own dialog (which names the sets sharing the data), so it confirms here.
