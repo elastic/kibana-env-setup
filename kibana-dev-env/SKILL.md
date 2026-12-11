@@ -164,6 +164,7 @@ When in doubt, ask: "Do you want a new session alongside kibana-feat, or replace
 ### Operations
 | Command | What it does |
 |---------|-------------|
+| `stop [all\|main\|feat\|<branch>]` | Stop ES + Kibana to free memory; sessions, worktrees and data stay (`all` is the default). Suggest it when the machine is slow or memory is short, instead of killing processes by hand |
 | `restart <main\|feat\|branch>` | Restart ES + Kibana (handles graceful shutdown, auto-rebuilds session if panes are missing) |
 | `renew [--cluster-name <n>] [--session <t>] [--save]` | Refresh remote ES credentials; `--session` limits to one session (main\|feat\|branch) |
 | `sync [target] [--remote\|--local]` | Regenerate kibana.dev.yml from template (target: main\|feat\|branch\|all). For a branch worktree with no kibana.dev.yml, generates one with fresh ports |

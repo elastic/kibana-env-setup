@@ -15,6 +15,7 @@
 #      recover                                recreate sessions for orphaned worktrees
 #      prune                                  remove orphaned worktrees (no active session)
 #    Operations:
+#      stop [all|main|feat|branch]            stop ES + Kibana (sessions, worktrees and data stay)
 #      restart <main|feat|branch> [--no-watch]  restart ES + Kibana (--no-watch skips file watcher; use for QA/screenshot restarts when FSEvents fails)
 #      renew [--cluster-name <n>] [--session <t>] [--save]  refresh remote ES credentials
 #      sync [main|feat|branch|all] [--remote|--local]  regenerate kibana.dev.yml from template (creates it for a branch worktree that has none)
@@ -66,7 +67,7 @@ fi
 # ── Load ──────────────────────────────────────────────────
 # lib/ is loaded in a fixed order (config first, as in the original single file, then colors);
 # commands/ only define functions, so their order does not matter.
-for _f in config colors state ports kibana-config docker versions tmux; do
+for _f in config colors state ports kibana-config docker versions tmux servers; do
   source "$DEV_START_DIR/lib/$_f.sh"
 done
 for _f in "$DEV_START_DIR"/commands/*.sh; do
@@ -90,6 +91,7 @@ case "${1:-main}" in
   main|--with-main) [[ "${1:-}" == "--with-main" ]] && START_MAIN=true; cmd_main ;;
   setup)       cmd_setup ;;
   restart)     shift; cmd_restart "$@" ;;
+  stop)        shift; cmd_stop "$@" ;;
   renew)       shift; cmd_renew "$@" ;;
   switch)      shift; cmd_switch "$@" ;;
   new)         shift; cmd_new "$@" ;;

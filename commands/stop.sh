@@ -1,0 +1,74 @@
+# ============================================================
+#  stop.sh
+#  stop: stop ES and Kibana of one or all sessions to free memory. The tmux sessions,
+#  worktrees and ES data stay; restart brings them back.
+#  Only defines functions; sourced by dev-start.sh.
+# ============================================================
+
+# Worktree folder of a running session: main and feat from the config/state, others from the
+# servers pane's folder, falling back to WORKTREE_BASE/<name>.
+session_dir() {
+  local session="$1" dir
+  case "$session" in
+    kibana-main) echo "$KIBANA_MAIN_DIR"; return ;;
+    kibana-feat)
+      if [[ -f "$STATE_FILE" ]]; then
+        source "$STATE_FILE"
+        echo "$FEAT_DIR"
+        return
+      fi ;;
+  esac
+  dir=$(tmux display-message -p -t "${session}:servers.0" '#{pane_current_path}' 2>/dev/null)
+  if [[ -n "$dir" && -f "$dir/config/kibana.dev.yml" ]]; then
+    echo "$dir"
+  else
+    echo "$WORKTREE_BASE/${session#kibana-}"
+  fi
+}
+
+cmd_stop() {
+  local target="${1:-all}" sessions s dir yml stopped=0 already=0
+  local kibana_port es_port is_remote
+
+  case "$target" in
+    all)  sessions=$(tmux list-sessions -F '#S' 2>/dev/null | grep '^kibana-') ;;
+    main) sessions="kibana-main" ;;
+    feat) sessions="kibana-feat" ;;
+    *)    sessions=$(branch_to_session "$target") ;;
+  esac
+
+  if [[ -z "$sessions" ]]; then
+    echo "${YELLOW}↩${NC} No Kibana sessions are running."
+    return 0
+  fi
+
+  for s in $(printf '%s\n' "$sessions"); do
+    if ! tmux has-session -t "$s" 2>/dev/null; then
+      echo "${YELLOW}⚠${NC} Session $s is not running. See ${GREEN}./dev-start.sh list${NC}."
+      continue
+    fi
+    dir=$(session_dir "$s")
+    yml="$dir/config/kibana.dev.yml"
+    if [[ ! -f "$yml" ]]; then
+      echo "${YELLOW}⚠${NC} $s: no kibana.dev.yml in $dir, skipped."
+      continue
+    fi
+    read_session_ports "$yml"
+    if session_servers_idle "$s" "$kibana_port" "$es_port"; then
+      echo "${YELLOW}↩${NC} $s: already stopped."
+      already=$((already + 1))
+      continue
+    fi
+    echo ""
+    echo "${BOLD}Stopping $s${NC}"
+    stop_session_servers "$s" "$dir" "$kibana_port" "$es_port" "$is_remote"
+    stopped=$((stopped + 1))
+  done
+
+  echo ""
+  echo "${GREEN}✓${NC} Stopped $stopped session(s)$([[ $already -gt 0 ]] && echo ", $already already stopped")."
+  if [[ $stopped -gt 0 ]]; then
+    echo "  The tmux sessions, worktrees and data stay. Start again with ${GREEN}./dev-start.sh restart <main|feat|branch>${NC}"
+    echo "  (or plain ${GREEN}./dev-start.sh${NC} for kibana-feat)."
+  fi
+}

@@ -20,6 +20,7 @@ print_help() {
   echo "    ${GREEN}prune${NC}                                  Remove orphaned worktrees (no active session)"
   echo ""
   echo "  ${YELLOW}Operations${NC}"
+  echo "    ${GREEN}stop [all|main|feat|branch]${NC}            Stop ES + Kibana to free memory (sessions, worktrees, data stay)"
   echo "    ${GREEN}restart <main|feat|branch> [--no-watch]${NC}  Restart ES + Kibana (--no-watch: one-off, for QA/FSEvents)"
   echo "    ${GREEN}renew [--cluster-name <n>] [--session <t>] [--save]${NC}"
   echo "                                               Refresh remote ES credentials (--session: main|feat|<branch>)"
