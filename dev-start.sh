@@ -10,7 +10,7 @@
 #      new <branch> [--full] [--remote|--serverless[=type]] create worktree + hotfix session
 #                                             (--serverless: oblt|security|es, default oblt; Docker ES)
 #      attach <branch>                        attach to an existing session
-#      kill <branch>                          kill session + remove worktree
+#      kill <branch> [--keep-data|--delete-data]  kill session + remove worktree (+ its ES data)
 #      kill-all                               kill ALL kibana-* sessions
 #      recover                                recreate sessions for orphaned worktrees
 #      prune                                  remove orphaned worktrees (no active session)
@@ -18,7 +18,7 @@
 #      restart <main|feat|branch> [--no-watch]  restart ES + Kibana (--no-watch skips file watcher; use for QA/screenshot restarts when FSEvents fails)
 #      renew [--cluster-name <n>] [--session <t>] [--save]  refresh remote ES credentials
 #      sync [main|feat|branch|all] [--remote|--local]  regenerate kibana.dev.yml from template (creates it for a branch worktree that has none)
-#      clean [main|feat|name|all]             list or delete ES data folders
+#      clean [main|feat|name|all|--orphans]   list or delete ES data folders
 #    Info:
 #      list                                   sessions, worktrees & port assignments
 #      status                                 health check — ping ES + Kibana
@@ -545,7 +545,7 @@ print_help() {
   echo "    ${GREEN}switch <branch> [--remote|--serverless]${NC} Switch kibana-feat to a branch (--serverless[=oblt|security|es], default oblt)"
   echo "    ${GREEN}new <branch> [--full] [--remote|--serverless]${NC}  Create worktree + hotfix session"
   echo "    ${GREEN}attach <branch>${NC}                        Attach to an existing session"
-  echo "    ${GREEN}kill <branch>${NC}                          Kill session + remove worktree"
+  echo "    ${GREEN}kill <branch>${NC}                          Kill session + remove worktree (asks to delete its ES data; --keep-data / --delete-data)"
   echo "    ${GREEN}kill-all${NC}                               Kill ALL kibana-* sessions"
   echo "    ${GREEN}recover${NC}                                Recreate sessions for orphaned worktrees"
   echo "    ${GREEN}prune${NC}                                  Remove orphaned worktrees (no active session)"
@@ -555,7 +555,7 @@ print_help() {
   echo "    ${GREEN}renew [--cluster-name <n>] [--session <t>] [--save]${NC}"
   echo "                                               Refresh remote ES credentials (--session: main|feat|<branch>)"
   echo "    ${GREEN}sync [target] [--remote|--local]${NC}      Regenerate kibana.dev.yml (target: main|feat|branch|all)"
-  echo "    ${GREEN}clean [main|feat|name|all]${NC}            List or delete ES data folders"
+  echo "    ${GREEN}clean [main|feat|name|all|--orphans]${NC}   List or delete ES data folders"
   echo ""
   echo "  ${YELLOW}Info${NC}"
   echo "    ${GREEN}list${NC}                                   Sessions, worktrees & port assignments"
@@ -1389,8 +1389,42 @@ remove_fleet_containers() {
   fi
 }
 
+# Offer to delete the ES data of a killed branch (the folder is named after the branch).
+# $1 = folder name, $2 = ask | keep | delete. Never touches the kibana-main data folder.
+offer_delete_es_data() {
+  local name="$1" mode="${2:-ask}" dir size answer
+  dir="$ES_DATA_BASE/$name"
+  [[ -n "$name" && "$name" != "$MAIN_DATA_FOLDER" && -d "$dir" ]] || return 0
+  size=$(du -sh "$dir" 2>/dev/null | awk '{print $1}')
+  case "$mode" in
+    keep)
+      echo "${YELLOW}↩${NC} Kept ES data: $dir ($size)"
+      return 0 ;;
+    delete) ;;
+    *)
+      if [[ ! -t 0 ]]; then
+        echo "${YELLOW}↩${NC} Kept ES data: $dir ($size). Delete it with: ./dev-start.sh clean $name"
+        return 0
+      fi
+      printf "  Also delete its ES data (%s)? [Y/n]: " "$size"
+      read -r answer
+      if [[ "$answer" == [nN]* ]]; then
+        echo "${YELLOW}↩${NC} Kept ES data: $dir. Delete it later with: ./dev-start.sh clean $name"
+        return 0
+      fi ;;
+  esac
+  rm -rf "$dir" && echo "${GREEN}✓${NC} ES data removed ($size)."
+}
+
 cmd_kill() {
-  local branch="$1"
+  local branch="" data_mode="ask" arg
+  for arg in "$@"; do
+    case "$arg" in
+      --keep-data)   data_mode="keep" ;;
+      --delete-data) data_mode="delete" ;;
+      *)             branch="$arg" ;;
+    esac
+  done
   if [[ -z "$branch" ]]; then
     echo "${RED}Error:${NC} Please provide a branch name."
     exit 1
@@ -1426,6 +1460,8 @@ cmd_kill() {
   else
     echo "${YELLOW}⚠${NC} No worktree found at $worktree_dir."
   fi
+
+  offer_delete_es_data "$short_name" "$data_mode"
 }
 
 cmd_kill_all() {
@@ -2445,6 +2481,59 @@ cmd_renew() {
   echo "  ${GREEN}./dev-start.sh switch <branch> --remote${NC}"
 }
 
+# List ES data folders that no worktree or session uses any more, then offer to delete them.
+# In use: the kibana-main folder, the feat branch's folder, any folder named like a worktree
+# (WORKTREE_BASE or `git worktree list`) and any folder with a running kibana-<name> session.
+clean_orphans() {
+  if [[ ! -d "$ES_DATA_BASE" ]]; then
+    echo "${YELLOW}⚠${NC} No ES data directory found at $ES_DATA_BASE"
+    return 0
+  fi
+  local in_use="$MAIN_DATA_FOLDER" wt_dirs sessions folder name size answer
+  local orphans="" total_kb=0 count=0 kb
+  if [[ -f "$STATE_FILE" ]]; then
+    source "$STATE_FILE"
+    in_use="$in_use"$'\n'"$(echo "$FEAT_BRANCH" | sed 's|.*/||')"
+  fi
+  if [[ -d "$WORKTREE_BASE" ]]; then
+    wt_dirs=$(ls -1 "$WORKTREE_BASE" 2>/dev/null)
+    in_use="$in_use"$'\n'"$wt_dirs"
+  fi
+  in_use="$in_use"$'\n'"$(git -C "$KIBANA_MAIN_DIR" worktree list 2>/dev/null \
+    | awk '{print $1}' | sed 's|.*/||')"
+  in_use="$in_use"$'\n'"$(git -C "$KIBANA_MAIN_DIR" worktree list 2>/dev/null \
+    | sed -n 's/.*\[\(.*\)\]$/\1/p' | sed 's|.*/||')"
+  sessions=$(tmux list-sessions -F '#S' 2>/dev/null)
+
+  for folder in "$ES_DATA_BASE"/*/; do
+    [[ -d "$folder" ]] || continue
+    name=$(basename "$folder")
+    echo "$in_use" | grep -qxF -- "$name" && continue
+    echo "$sessions" | grep -qxF -- "kibana-$(echo "$name" | tr '.' '-')" && continue
+    size=$(du -sh "$folder" 2>/dev/null | awk '{print $1}')
+    kb=$(du -sk "$folder" 2>/dev/null | awk '{print $1}')
+    total_kb=$(( total_kb + ${kb:-0} ))
+    count=$(( count + 1 ))
+    orphans="$orphans$name"$'\n'
+    echo "  ${BLUE}↳${NC} $name  ($size)"
+  done
+
+  if [[ "$count" -eq 0 ]]; then
+    echo "${GREEN}✓${NC} No orphaned ES data folders."
+    return 0
+  fi
+  echo ""
+  printf "  Delete these %s folders (about %s MB)? [y/N]: " "$count" "$(( total_kb / 1024 ))"
+  read -r answer
+  if [[ "$answer" != [yY]* ]]; then
+    echo "${YELLOW}↩${NC} Nothing deleted."
+    return 0
+  fi
+  echo "$orphans" | while read -r name; do
+    [[ -n "$name" ]] && rm -rf "$ES_DATA_BASE/$name"
+  done
+  echo "${GREEN}✓${NC} Deleted $count orphaned ES data folders."
+}
 cmd_clean() {
   local target="${1:-}"
 
@@ -2473,6 +2562,7 @@ cmd_clean() {
     echo "  ${GREEN}./dev-start.sh clean main${NC}     → delete main-cluster data"
     echo "  ${GREEN}./dev-start.sh clean feat${NC}     → delete feat worktree data"
     echo "  ${GREEN}./dev-start.sh clean <name>${NC}   → delete specific data folder"
+    echo "  ${GREEN}./dev-start.sh clean --orphans${NC} → list data no worktree or session uses, then ask to delete"
     echo "  ${GREEN}./dev-start.sh clean all${NC}      → delete ALL ES data"
     echo ""
     return
@@ -2492,6 +2582,12 @@ cmd_clean() {
         echo "  Run ${GREEN}./dev-start.sh clean${NC} to see available folders."
         return 1
       fi
+      ;;
+    --orphans)
+      echo ""
+      echo "${BOLD}Orphaned ES data (no worktree or session uses it):${NC}"
+      clean_orphans
+      return
       ;;
     all)
       if [[ -d "$ES_DATA_BASE" ]]; then
@@ -2633,7 +2729,7 @@ case "${1:-main}" in
   status)      cmd_status ;;
   sync)        shift; cmd_sync "$@" ;;
   clean)       cmd_clean "$2" ;;
-  kill)        cmd_kill "$2" ;;
+  kill)        shift; cmd_kill "$@" ;;
   kill-all)    cmd_kill_all ;;
   recover)     cmd_recover ;;
   prune)       cmd_prune ;;

@@ -25,6 +25,8 @@ MAIN_DATA_FOLDER="main-cluster"
 
 # Extract cmd_clean from dev-start.sh
 eval "$(sed -n '/^cmd_clean()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
+eval "$(sed -n '/^offer_delete_es_data()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
+eval "$(sed -n '/^clean_orphans()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
 
 
 # ══════════════════════════════════════════════════════════
@@ -158,6 +160,80 @@ it "shows warning when no data directory exists"
   rm -rf "$ES_DATA_BASE"
   output=$(cmd_clean "all" 2>&1)
   assert_contains "$output" "No ES data directory found"
+
+
+# ══════════════════════════════════════════════════════════
+#  KILL — ES data of the killed branch
+# ══════════════════════════════════════════════════════════
+
+describe "kill — offer_delete_es_data"
+
+it "deletes the branch data with --delete-data"
+  mkdir -p "$ES_DATA_BASE/my-branch" "$ES_DATA_BASE/other"
+  offer_delete_es_data "my-branch" delete >/dev/null 2>&1
+  if [[ -d "$ES_DATA_BASE/my-branch" ]]; then fail "my-branch data still exists"; else pass; fi
+
+it "leaves other folders alone"
+  if [[ -d "$ES_DATA_BASE/other" ]]; then pass; else fail "folder was deleted: $ES_DATA_BASE/other"; fi
+
+it "keeps the data with --keep-data"
+  mkdir -p "$ES_DATA_BASE/keep-me"
+  offer_delete_es_data "keep-me" keep >/dev/null 2>&1
+  if [[ -d "$ES_DATA_BASE/keep-me" ]]; then pass; else fail "folder was deleted: $ES_DATA_BASE/keep-me"; fi
+
+it "keeps the data without a terminal (no prompt possible)"
+  mkdir -p "$ES_DATA_BASE/no-tty"
+  offer_delete_es_data "no-tty" ask </dev/null >/dev/null 2>&1
+  if [[ -d "$ES_DATA_BASE/no-tty" ]]; then pass; else fail "folder was deleted: $ES_DATA_BASE/no-tty"; fi
+
+it "never deletes the kibana-main data folder"
+  mkdir -p "$ES_DATA_BASE/main-cluster"
+  offer_delete_es_data "main-cluster" delete >/dev/null 2>&1
+  if [[ -d "$ES_DATA_BASE/main-cluster" ]]; then pass; else fail "folder was deleted: $ES_DATA_BASE/main-cluster"; fi
+
+it "does nothing when the branch has no data"
+  offer_delete_es_data "ghost" delete >/dev/null 2>&1
+  offer_delete_es_data "ghost" delete >/dev/null 2>&1; assert_exit_code 0 $?
+
+
+# ══════════════════════════════════════════════════════════
+#  CLEAN --orphans
+# ══════════════════════════════════════════════════════════
+
+describe "clean --orphans"
+
+WORKTREE_BASE="$TEST_DIR/worktrees"
+KIBANA_MAIN_DIR="$TEST_DIR/no-such-kibana"
+setup_orphan_fixture() {
+  rm -rf "$ES_DATA_BASE" "$WORKTREE_BASE"
+  mkdir -p "$ES_DATA_BASE"/{main-cluster,live-wt,current-feat,gone-1,gone-2} "$WORKTREE_BASE/live-wt"
+  echo 'FEAT_BRANCH="feature/current-feat"' > "$STATE_FILE"
+}
+
+it "lists only folders without a worktree, and not main-cluster or the feat branch"
+  setup_orphan_fixture
+  output=$(clean_orphans </dev/null 2>&1)
+  assert_contains "$output" "gone-1"
+  assert_not_contains "$output" "live-wt"
+  assert_not_contains "$output" "current-feat"
+  assert_not_contains "$output" "main-cluster"
+
+it "deletes nothing without an answer"
+  if [[ -d "$ES_DATA_BASE/gone-1" && -d "$ES_DATA_BASE/gone-2" ]]; then pass; else fail "orphans deleted without confirmation"; fi
+
+it "deletes the orphans after y and keeps everything else"
+  setup_orphan_fixture
+  clean_orphans <<< "y" >/dev/null 2>&1
+  if [[ ! -d "$ES_DATA_BASE/gone-1" && ! -d "$ES_DATA_BASE/gone-2" \
+        && -d "$ES_DATA_BASE/live-wt" && -d "$ES_DATA_BASE/current-feat" && -d "$ES_DATA_BASE/main-cluster" ]]; then
+    pass
+  else
+    fail "wrong set of folders deleted"
+  fi
+
+it "says so when there are no orphans"
+  output=$(clean_orphans </dev/null 2>&1)
+  assert_contains "$output" "No orphaned"
 
 
 # ── Print results ─────────────────────────────────────────

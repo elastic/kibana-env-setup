@@ -138,7 +138,7 @@ Run all commands as `./dev-start.sh <command>` from the kibana-env-setup folder 
 | `switch <branch> [--remote\|--serverless[=oblt\|security\|es]]` | **Destructive** — kills kibana-feat, removes its worktree, creates a new one |
 | `new <branch> [--full] [--remote\|--serverless[=type]]` | **Non-destructive** — creates an additional session alongside existing ones |
 | `attach <branch>` | Attach to an existing session without starting anything |
-| `kill <branch>` | Kill session + remove worktree |
+| `kill <branch>` | Kill session + remove worktree, then asks whether to delete its ES data (default yes; `--keep-data` / `--delete-data` skip the question) |
 | `kill-all` | Kill ALL kibana-* sessions |
 | `recover` | Recreate sessions for orphaned worktrees (auto-start ES + Kibana) |
 | `prune` | Remove orphaned worktrees (no active tmux session) |
@@ -165,7 +165,7 @@ When in doubt, ask: "Do you want a new session alongside kibana-feat, or replace
 | `restart <main\|feat\|branch>` | Restart ES + Kibana (handles graceful shutdown, auto-rebuilds session if panes are missing) |
 | `renew [--cluster-name <n>] [--session <t>] [--save]` | Refresh remote ES credentials; `--session` limits to one session (main\|feat\|branch) |
 | `sync [target] [--remote\|--local]` | Regenerate kibana.dev.yml from template (target: main\|feat\|branch\|all). For a branch worktree with no kibana.dev.yml, generates one with fresh ports |
-| `clean [main\|feat\|name\|all]` | List or delete ES data folders |
+| `clean [main\|feat\|name\|all\|--orphans]` | List or delete ES data folders. `--orphans` lists data that no worktree or session uses and asks before deleting it |
 
 ### Info
 | Command | What it does |

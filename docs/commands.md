@@ -28,12 +28,13 @@
 ./dev-start.sh clean                      # list ES data folders + sizes
 ./dev-start.sh clean main                 # delete ES data for kibana-main
 ./dev-start.sh clean feat                 # delete ES data for current feat branch
+./dev-start.sh clean --orphans              # list ES data no worktree or session uses, then ask to delete it
 ./dev-start.sh clean all                  # delete ALL ES data
 ./dev-start.sh renew                      # refresh remote ES creds (auto-creates cluster if gone)
 ./dev-start.sh renew --cluster-name <n>   # refresh with explicit cluster name
 ./dev-start.sh renew --session feat       # only update feat session (others keep current cluster)
 ./dev-start.sh setup                      # interactive config wizard (paths, ports, optional shortcuts)
-./dev-start.sh kill <branch>              # kill session + remove worktree
+./dev-start.sh kill <branch>              # kill session + remove worktree; asks to delete its ES data (--keep-data / --delete-data skip the question)
 ./dev-start.sh kill-all                   # kill all kibana-* sessions
 ./dev-start.sh prune                      # remove orphaned worktrees (no active session)
 ./dev-start.sh list                       # show sessions, worktrees, port assignments, memory summary + warnings
@@ -111,6 +112,7 @@ To wipe a cluster and start fresh:
 ./dev-start.sh clean              # see what's there + sizes
 ./dev-start.sh clean main         # wipe kibana-main data
 ./dev-start.sh clean feat         # wipe current feat branch data
+./dev-start.sh clean --orphans      # only data no worktree or session uses (asks first)
 ./dev-start.sh clean all          # wipe everything
 ```
 
