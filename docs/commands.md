@@ -21,7 +21,7 @@
 ./dev-start.sh sync main --local          # switch kibana-main back to local ES
 ./dev-start.sh sync <branch>              # worktree with no kibana.dev.yml: generates one with fresh ports (then: restart <session>)
 ./dev-start.sh status                     # health check — ping ES + Kibana for all sessions
-./dev-start.sh stop                       # stop ES + Kibana in every session (sessions, worktrees, data stay)
+./dev-start.sh stop                       # stop ES + Kibana (and Synthetics Fleet Server/Agent containers) in every session; sessions, worktrees, data, containers stay
 ./dev-start.sh stop feat                  # stop one: main | feat | <branch>
 ./dev-start.sh restart main               # restart ES + Kibana in kibana-main, then attach (an Error from kbn-start is shown instead; --no-attach skips attaching)
 ./dev-start.sh restart feat               # restart ES + Kibana in kibana-feat

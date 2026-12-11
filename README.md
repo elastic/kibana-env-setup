@@ -89,7 +89,7 @@ cd <env-setup-dir>/hub && npm install && npm start   # then open http://localhos
 
 - `Ctrl-a d` detaches: you leave tmux, everything keeps running.
 - `./dev-start.sh` the next morning creates `kibana-feat` if it is missing, starts ES and Kibana if the session exists but they are stopped, and attaches. To only look at a session without starting anything, use `./dev-start.sh attach feat`. `kibana-main` is optional (a second Kibana and Elasticsearch): add `--with-main`, or `START_MAIN=true` in `~/.kibana-dev.conf`.
-- `./dev-start.sh stop` stops ES and Kibana in every session to free memory; the sessions, worktrees and data stay. `./dev-start.sh stop feat` stops just one. Start again with `./dev-start.sh restart feat` (or plain `./dev-start.sh`).
+- `./dev-start.sh stop` stops ES and Kibana in every session to free memory, plus the Synthetics Fleet Server and Agent containers if they run; the sessions, worktrees, data and those containers stay. `./dev-start.sh stop feat` stops just one. Start again with `./dev-start.sh restart feat` (or plain `./dev-start.sh`).
 - `./dev-start.sh kill-all` closes every Kibana session.
 - Something not working? `./dev-start.sh doctor` checks your tools, config, Kibana checkout, ports and disk, and prints the fix for each problem.
 

@@ -41,6 +41,8 @@ tmux() {
 }
 session_servers_idle() { [[ " $IDLE " == *" $1 "* ]]; }
 stop_session_servers() { echo "$1 $3 $4 $5" >> "$STOP_LOG"; }
+FLEET_LOG="$TEST_DIR/fleet.log"
+stop_fleet_containers() { echo "$1" >> "$FLEET_LOG"; }
 
 load_fn read_session_ports
 load_fn branch_to_session
@@ -79,6 +81,17 @@ it "stop <branch> stops only that session"
   : > "$STOP_LOG"
   cmd_stop pr-review >/dev/null 2>&1
   assert_eq "kibana-pr-review 5603 9202 false" "$(cat "$STOP_LOG")"
+
+it "stops the Synthetics containers of each stopped worktree"
+  : > "$FLEET_LOG"
+  cmd_stop pr-review >/dev/null 2>&1
+  assert_eq "$WORKTREE_BASE/pr-review" "$(cat "$FLEET_LOG")"
+
+it "stops them for an already stopped session too"
+  : > "$FLEET_LOG"; IDLE="kibana-pr-review"
+  cmd_stop pr-review >/dev/null 2>&1
+  assert_eq "$WORKTREE_BASE/pr-review" "$(cat "$FLEET_LOG")"
+  IDLE=""
 
 it "says so when the session is not running"
   output=$(cmd_stop no-such-branch 2>&1)

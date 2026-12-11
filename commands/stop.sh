@@ -1,7 +1,8 @@
 # ============================================================
 #  stop.sh
-#  stop: stop ES and Kibana of one or all sessions to free memory. The tmux sessions,
-#  worktrees and ES data stay; restart brings them back.
+#  stop: stop ES and Kibana of one or all sessions to free memory, and the worktree's Synthetics
+#  Fleet Server / Agent containers if they run. The tmux sessions, worktrees, ES data and the
+#  containers stay; restart brings the servers back (run-data synthetics the containers).
 #  Only defines functions; sourced by dev-start.sh.
 # ============================================================
 
@@ -56,12 +57,14 @@ cmd_stop() {
     read_session_ports "$yml"
     if session_servers_idle "$s" "$kibana_port" "$es_port"; then
       echo "${YELLOW}↩${NC} $s: already stopped."
+      stop_fleet_containers "$dir"
       already=$((already + 1))
       continue
     fi
     echo ""
     echo "${BOLD}Stopping $s${NC}"
     stop_session_servers "$s" "$dir" "$kibana_port" "$es_port" "$is_remote"
+    stop_fleet_containers "$dir"
     stopped=$((stopped + 1))
   done
 
