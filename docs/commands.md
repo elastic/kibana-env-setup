@@ -29,6 +29,7 @@
 ./dev-start.sh clean main                 # delete ES data for kibana-main
 ./dev-start.sh clean feat                 # delete ES data for current feat branch
 ./dev-start.sh clean --orphans              # list ES data no worktree or session uses, then ask to delete it
+./dev-start.sh doctor                     # check tools, config, Kibana checkout, ports and disk; prints the fix for each problem
 ./dev-start.sh clean all                  # delete ALL ES data
 ./dev-start.sh renew                      # refresh remote ES creds (auto-creates cluster if gone)
 ./dev-start.sh renew --cluster-name <n>   # refresh with explicit cluster name
