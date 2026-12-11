@@ -66,6 +66,20 @@ it "reports kibana-main as off by default"
   output=$(cmd_doctor 2>&1)
   assert_contains "$output" "kibana-main is off"
 
+it "says a checkout's Node version is installed"
+  START_MAIN=true
+  echo "24.21.0" > "$KIBANA_MAIN_DIR/.nvmrc"
+  mkdir -p "$NVM_DIR/versions/node/v24.21.0"
+  output=$(cmd_doctor 2>&1)
+  assert_contains "$output" "kibana-main: Node 24.21.0 installed"
+
+it "warns, without failing, when a checkout's Node version is missing"
+  echo "24.99.0" > "$KIBANA_MAIN_DIR/.nvmrc"
+  output=$(cmd_doctor 2>&1)
+  assert_contains "$output" "Node 24.99.0 is not installed yet; the next start installs it"
+  assert_not_contains "$output" "data hub"
+  START_MAIN=false
+
 it "returns a non-zero exit code when something is wrong"
   rm "$TEMPLATE"
   cmd_doctor >/dev/null 2>&1; code=$?

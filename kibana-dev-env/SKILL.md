@@ -60,7 +60,7 @@ host, not port — otherwise logging in to one instance logs you out of the othe
 If a user reports being logged out of one Kibana when logging in to another, restart
 that instance via `kbn-start.sh`; don't suggest editing `kibana.dev.yml`.
 
-`kbn-start.sh` also handles Node version switching (`nvm use`) automatically before
+`kbn-start.sh` also handles Node version switching (`nvm install`: installs the `.nvmrc` version if missing, then uses it) automatically before
 starting ES or Kibana. Never tell the developer to run `nvm use` manually — the
 scripts take care of it.
 

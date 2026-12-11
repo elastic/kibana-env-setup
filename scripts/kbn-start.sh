@@ -124,7 +124,9 @@ echo ""
 echo "▶ Switching node version..."
 export NVM_DIR="$HOME/.nvm"
 [[ -s "$NVM_DIR/nvm.sh" ]] && source "$NVM_DIR/nvm.sh"
-nvm use
+# `nvm install` reads .nvmrc, installs that version if it is missing (first start of a branch
+# on a new Node), then uses it. When it is installed already it behaves like `nvm use`.
+nvm install
 
 # ── Package manager (yarn vs pnpm) ────────────────────────
 # Newer Kibana branches (e.g. 9.5.x) use pnpm; older ones (e.g. 9.6.0 at the time

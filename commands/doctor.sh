@@ -33,20 +33,6 @@ cmd_doctor() {
   else
     _dr_warn "docker not found on PATH (Synthetics test data and serverless need it)" "install Docker Desktop or Rancher Desktop"
   fi
-  local node_v node_major node_minor
-  node_v=$(node -v 2>/dev/null)
-  if [[ -z "$node_v" ]]; then
-    _dr_ok "node is not on PATH in this shell (the scripts and the data hub load it with nvm)"
-  else
-    node_major="${node_v#v}"; node_major="${node_major%%.*}"
-    node_minor="${node_v#v*.}"; node_minor="${node_minor%%.*}"
-    if [[ "$node_major" -gt 22 ]] || { [[ "$node_major" -eq 22 ]] && [[ "$node_minor" -ge 18 ]]; }; then
-      _dr_ok "node $node_v (the data hub needs 22.18 or newer)"
-    else
-      _dr_ok "node $node_v in this shell; the data hub switches to Node 24 on its own (npm start)"
-    fi
-  fi
-
   echo ""
   echo "${BOLD}Config${NC}"
   if [[ -f "$KIBANA_DEV_CONF" ]]; then
@@ -74,7 +60,6 @@ cmd_doctor() {
     else
       _dr_ok "Kibana folder is a git work tree ($KIBANA_MAIN_DIR)"
     fi
-    [[ -f "$KIBANA_MAIN_DIR/.nvmrc" ]] || _dr_warn "no .nvmrc in $KIBANA_MAIN_DIR (nvm cannot pick a Node version)"
   fi
   if [[ -f "$STATE_FILE" ]]; then
     source "$STATE_FILE"
@@ -86,6 +71,31 @@ cmd_doctor() {
   else
     _dr_warn "no feature branch yet" "./dev-start.sh switch <your-branch>"
   fi
+
+  # Node: each checkout asks for its own version in .nvmrc. kbn-start.sh installs a missing one
+  # on the next start (nvm install), so a missing version is only a heads-up.
+  local checkout_label checkout_dir want
+  for checkout_label in kibana-feat kibana-main; do
+    if [[ "$checkout_label" == "kibana-feat" ]]; then
+      checkout_dir="${FEAT_DIR:-}"
+    else
+      [[ "$START_MAIN" == true ]] || tmux has-session -t "kibana-main" 2>/dev/null || continue
+      checkout_dir="$KIBANA_MAIN_DIR"
+    fi
+    [[ -n "$checkout_dir" && -d "$checkout_dir" ]] || continue
+    if [[ ! -s "$checkout_dir/.nvmrc" ]]; then
+      _dr_warn "$checkout_label: no .nvmrc, so nvm cannot pick a Node version"
+      continue
+    fi
+    want=$(tr -d ' \t\r\n' < "$checkout_dir/.nvmrc"); want="${want#v}"
+    if [[ ! "$want" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      _dr_ok "$checkout_label wants Node $want (nvm resolves it on start)"
+    elif [[ -d "${NVM_DIR:-$HOME/.nvm}/versions/node/v$want" ]]; then
+      _dr_ok "$checkout_label: Node $want installed"
+    else
+      _dr_warn "$checkout_label: Node $want is not installed yet; the next start installs it (takes a minute)"
+    fi
+  done
 
   echo ""
   echo "${BOLD}Ports and hosts${NC}"

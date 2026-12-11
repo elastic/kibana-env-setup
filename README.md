@@ -20,7 +20,7 @@ New here? Follow **Your first day** below. The [more docs](#more-docs) at the en
   ```
   `<kibana-dir>` can be any folder; the setup wizard in step 2 asks for it.
 - [ ] **Docker Desktop or Rancher Desktop**, running. Needed for Synthetics test data and serverless mode.
-- [ ] **nvm**. The scripts run `nvm use`, which picks the Node version from each branch's `.nvmrc`.
+- [ ] **nvm**. The scripts install and switch to each branch's Node version (from its `.nvmrc`) on start.
 - [ ] **tmux**: `brew install tmux`. The shortcuts in this README assume the `~/.tmux.conf` below (prefix **Ctrl-a**); with tmux's default config the prefix is Ctrl-b.
 - Optional: **oblt-cli** for [Remote ES](docs/remote-es.md).
 
