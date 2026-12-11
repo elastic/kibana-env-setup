@@ -134,10 +134,10 @@ Run all commands as `./dev-start.sh <command>` from the kibana-env-setup folder 
 ### Sessions
 | Command | What it does |
 |---------|-------------|
-| *(no args)* | Start/attach kibana-feat + auto-recover orphaned worktrees. `--with-main` (or `START_MAIN=true` in `~/.kibana-dev.conf`) also starts kibana-main |
+| *(no args)* | Start/attach kibana-feat (creates the session if missing; starts ES + Kibana if the session exists but they are stopped) + auto-recover orphaned worktrees. `--with-main` (or `START_MAIN=true` in `~/.kibana-dev.conf`) also starts kibana-main |
 | `switch <branch> [--remote\|--serverless[=oblt\|security\|es]]` | **Destructive** — kills kibana-feat, removes its worktree, creates a new one |
 | `new <branch> [--full] [--remote\|--serverless[=type]]` | **Non-destructive** — creates an additional session alongside existing ones |
-| `attach <branch>` | Attach to an existing session |
+| `attach <branch>` | Attach to an existing session without starting anything |
 | `kill <branch>` | Kill session + remove worktree |
 | `kill-all` | Kill ALL kibana-* sessions |
 | `recover` | Recreate sessions for orphaned worktrees (auto-start ES + Kibana) |

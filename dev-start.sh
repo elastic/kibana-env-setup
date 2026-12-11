@@ -37,7 +37,7 @@
 #    0: servers   [left: ES+bootstrap  |  right: Kibana (auto-started)]
 #    1: scripts   [left: synthetics    |  middle: SLO data  |  right: APM data]
 #    2: git       [single pane]
-#    3: editor    [single pane — vim, /etc/hosts, config files]
+#    3: editor    [single pane — vim, config files]
 #    4: checks    [top-left: eslint | top-right: type check | bottom: jest]
 #    5: ftr       [left: ftr server    |  right: ftr runner]
 #
@@ -88,13 +88,13 @@ START_MAIN="${START_MAIN:-false}"
 # kibana-main — permanent, never changes
 MAIN_KIBANA_PORT="${MAIN_KIBANA_PORT:-5602}"
 MAIN_ES_PORT="${MAIN_ES_PORT:-9201}"
-MAIN_HOST="${MAIN_HOST:-kibana-main.local}"
+MAIN_HOST="${MAIN_HOST:-localhost}"   # set e.g. kibana-main.local if you add it to /etc/hosts
 MAIN_DATA_FOLDER="${MAIN_DATA_FOLDER:-main-cluster}"
 
 # kibana-feat — permanent slot, branch changes via `switch`
 FEAT_KIBANA_PORT="${FEAT_KIBANA_PORT:-5601}"
 FEAT_ES_PORT="${FEAT_ES_PORT:-9200}"
-FEAT_HOST="${FEAT_HOST:-kibana-feat.local}"
+FEAT_HOST="${FEAT_HOST:-localhost}"   # set e.g. kibana-feat.local if you add it to /etc/hosts
 
 # Hotfix sessions scan upward from these ports
 HOTFIX_KIBANA_PORT_START="${HOTFIX_KIBANA_PORT_START:-5603}"
@@ -141,6 +141,17 @@ EOF
 # ── PORT HELPERS ──────────────────────────────────────────
 port_in_use() {
   lsof -i ":$1" &>/dev/null
+}
+
+# True when a session exists but nothing runs in its servers window: the left pane sits at a
+# shell prompt and neither the Kibana nor the ES port is in use (e.g. after Ctrl-C).
+session_servers_idle() {
+  local session="$1" kibana_port="$2" es_port="$3" cmd
+  cmd=$(tmux display-message -p -t "${session}:servers.0" '#{pane_current_command}' 2>/dev/null)
+  case "$cmd" in zsh|-zsh|bash|-bash|sh|fish) ;; *) return 1 ;; esac
+  port_in_use "$kibana_port" && return 1
+  port_in_use "$es_port" && return 1
+  return 0
 }
 
 # Collect all Kibana and ES ports already assigned in worktree kibana.dev.yml files,
@@ -529,7 +540,7 @@ print_help() {
   echo "${BOLD}dev-start.sh — Kibana tmux + worktree manager${NC}"
   echo ""
   echo "  ${YELLOW}Sessions${NC}"
-  echo "    ${GREEN}(no args)${NC}                              Start/attach kibana-feat (+ recover orphans)"
+  echo "    ${GREEN}(no args)${NC}                              Start/attach kibana-feat; starts ES + Kibana if stopped (+ recover orphans)"
   echo "    ${GREEN}--with-main${NC}                            Also start kibana-main (or set START_MAIN=true in ~/.kibana-dev.conf)"
   echo "    ${GREEN}switch <branch> [--remote|--serverless]${NC} Switch kibana-feat to a branch (--serverless[=oblt|security|es], default oblt)"
   echo "    ${GREEN}new <branch> [--full] [--remote|--serverless]${NC}  Create worktree + hotfix session"
@@ -2532,6 +2543,9 @@ cmd_main() {
       build_kibana_session "kibana-main" "$KIBANA_MAIN_DIR" \
         "$MAIN_KIBANA_PORT" "$MAIN_ES_PORT" "$MAIN_HOST" "$MAIN_DATA_FOLDER"
       echo "${GREEN}✓${NC} Session: kibana-main"
+    elif session_servers_idle "kibana-main" "$MAIN_KIBANA_PORT" "$MAIN_ES_PORT"; then
+      echo "${YELLOW}↩${NC} Session kibana-main exists but ES and Kibana are stopped. Starting them..."
+      cmd_restart main
     else
       echo "${YELLOW}↩${NC} Session kibana-main already running, skipping."
     fi
@@ -2559,6 +2573,9 @@ cmd_main() {
     build_kibana_session "kibana-feat" "$FEAT_DIR" \
       "$FEAT_KIBANA_PORT" "$FEAT_ES_PORT" "$FEAT_HOST" "$feat_short"
     echo "${GREEN}✓${NC} Session: kibana-feat"
+  elif session_servers_idle "kibana-feat" "$FEAT_KIBANA_PORT" "$FEAT_ES_PORT"; then
+    echo "${YELLOW}↩${NC} Session kibana-feat exists but ES and Kibana are stopped. Starting them..."
+    cmd_restart feat
   else
     echo "${YELLOW}↩${NC} Session kibana-feat already running, skipping."
   fi

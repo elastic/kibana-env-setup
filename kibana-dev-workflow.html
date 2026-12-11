@@ -798,7 +798,7 @@
         <div class="win-row"><span class="win-num">0</span><span class="win-name">servers</span><span class="win-panes">left: ES · right: Kibana</span></div>
         <div class="win-row"><span class="win-num">1</span><span class="win-name">scripts</span><span class="win-panes">left: run-data synthetics · middle: run-data slo · right: run-data apm</span></div>
         <div class="win-row"><span class="win-num">2</span><span class="win-name">git</span><span class="win-panes">single pane</span></div>
-        <div class="win-row"><span class="win-num">3</span><span class="win-name">editor</span><span class="win-panes">vim, /etc/hosts, configs</span></div>
+        <div class="win-row"><span class="win-num">3</span><span class="win-name">editor</span><span class="win-panes">vim, configs</span></div>
         <div class="win-row"><span class="win-num">4</span><span class="win-name">checks</span><span class="win-panes">eslint · type check · jest</span></div>
         <div class="win-row"><span class="win-num">5</span><span class="win-name">ftr</span><span class="win-panes">left: server · right: runner</span></div>
       </div>
@@ -814,7 +814,7 @@
         <div class="win-row"><span class="win-num">0</span><span class="win-name">servers</span><span class="win-panes">left: ES · right: Kibana</span></div>
         <div class="win-row"><span class="win-num">1</span><span class="win-name">scripts</span><span class="win-panes">left: run-data synthetics · middle: run-data slo · right: run-data apm</span></div>
         <div class="win-row"><span class="win-num">2</span><span class="win-name">git</span><span class="win-panes">single pane</span></div>
-        <div class="win-row"><span class="win-num">3</span><span class="win-name">editor</span><span class="win-panes">vim, /etc/hosts, configs</span></div>
+        <div class="win-row"><span class="win-num">3</span><span class="win-name">editor</span><span class="win-panes">vim, configs</span></div>
         <div class="win-row"><span class="win-num">4</span><span class="win-name">checks</span><span class="win-panes">eslint · type check · jest</span></div>
         <div class="win-row"><span class="win-num">5</span><span class="win-name">ftr</span><span class="win-panes">left: server · right: runner</span></div>
       </div>
@@ -874,12 +874,12 @@
       <div class="tmux-pane">
         <div class="pane-label">right — Kibana (auto-started)</div>
         <div class="pane-cmd">$ yarn|pnpm start --no-base-path \</div>
-        <div class="pane-cmd" style="padding-left:16px">--host kibana-feat.local \</div>
+        <div class="pane-cmd" style="padding-left:16px">--host localhost \</div>
         <div class="pane-cmd" style="padding-left:16px">--port 5601 \</div>
         <div class="pane-cmd" style="padding-left:16px">--xpack.security.cookieName=sid-5601</div>
         <div class="pane-output">
           <span class="hi">Server running at</span><br>
-          <span class="ok">http://kibana-feat.local:5601</span><br>
+          <span class="ok">http://localhost:5601</span><br>
           <span class="ok">Kibana is now available</span>
         </div>
       </div>
@@ -912,7 +912,7 @@
     <div class="tree-line" style="padding-left:40px">
       <span class="tree-connector">└──</span>
       <span class="tree-file">.cursor/mcp.json</span>
-      <span class="tree-note">KIBANA_URL=http://kibana-main.local:5602</span>
+      <span class="tree-note">KIBANA_URL=http://localhost:5602</span>
     </div>
     <div class="tree-line" style="margin-top:10px">
       <span class="tree-connector">├──</span>
@@ -932,7 +932,7 @@
     <div class="tree-line" style="padding-left:60px">
       <span class="tree-connector">└──</span>
       <span class="tree-file">.cursor/mcp.json</span>
-      <span class="tree-note">KIBANA_URL=http://kibana-feat.local:5601</span>
+      <span class="tree-note">KIBANA_URL=http://localhost:5601</span>
     </div>
     <div class="tree-line" style="padding-left:40px;margin-top:6px">
       <span class="tree-connector">└──</span>
@@ -1306,7 +1306,7 @@ elasticsearch.password: "changeme"</pre>
 
     <div class="cmd-group">
       <div class="cmd-group-header" style="color:var(--green)">dev-start.sh commands</div>
-      <div class="cmd-row"><span class="cmd-text" style="color:var(--green)">./dev-start.sh</span><span class="cmd-desc">start / attach kibana-feat (<code>--with-main</code> adds kibana-main)</span></div>
+      <div class="cmd-row"><span class="cmd-text" style="color:var(--green)">./dev-start.sh</span><span class="cmd-desc">start / attach kibana-feat, starting ES + Kibana if they are stopped (<code>--with-main</code> adds kibana-main)</span></div>
       <div class="cmd-row"><span class="cmd-text" style="color:var(--green)">./dev-start.sh switch &lt;branch&gt;</span><span class="cmd-desc">switch feat to new branch (local ES)</span></div>
       <div class="cmd-row"><span class="cmd-text" style="color:var(--green)">./dev-start.sh switch &lt;branch&gt; --remote</span><span class="cmd-desc">switch with remote ES (reads ~/.kibana-remote-es.yml)</span></div>
       <div class="cmd-row"><span class="cmd-text" style="color:var(--green)">./dev-start.sh new &lt;branch&gt;</span><span class="cmd-desc">spin up a temporary session for any branch (PR review, hotfix, testing)</span></div>

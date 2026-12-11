@@ -5,7 +5,7 @@
 ## Commands
 
 ```bash
-./dev-start.sh                            # start/attach kibana-feat (+ recover orphaned worktrees)
+./dev-start.sh                            # start/attach kibana-feat; starts ES + Kibana if stopped (+ recover orphaned worktrees)
 ./dev-start.sh --with-main                # also start kibana-main (or START_MAIN=true in ~/.kibana-dev.conf)
 ./dev-start.sh switch <branch>            # replace kibana-feat with a new branch (local ES)
 ./dev-start.sh switch <branch> --remote   # switch with remote ES (reads ~/.kibana-remote-es.yml)
@@ -37,7 +37,7 @@
 ./dev-start.sh kill-all                   # kill all kibana-* sessions
 ./dev-start.sh prune                      # remove orphaned worktrees (no active session)
 ./dev-start.sh list                       # show sessions, worktrees, port assignments, memory summary + warnings
-./dev-start.sh attach <branch>            # attach to an existing temporary session
+./dev-start.sh attach <branch>            # attach to an existing session without starting anything
 ./dev-start.sh help                       # usage
 ```
 
@@ -54,8 +54,8 @@ Both commands auto-create the branch from `upstream/main` if it doesn't exist lo
 
 | Session | Kibana | ES | Host |
 |---|---|---|---|
-| `kibana-feat` | 5601 | 9200 | kibana-feat.local |
-| `kibana-main` | 5602 | 9201 | kibana-main.local |
+| `kibana-feat` | 5601 | 9200 | localhost |
+| `kibana-main` | 5602 | 9201 | localhost |
 | `kibana-<branch>` | 5603+ (auto) | 9202+ (auto) | localhost |
 
 `./dev-start.sh list` shows current port assignments and warns if any `kibana.dev.yml` has mismatched ports.

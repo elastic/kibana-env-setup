@@ -19,7 +19,7 @@
 //  this script will then reuse that location's agent policy.
 //
 //  USAGE:
-//    node seed-private-locations.mjs --base-url http://kibana-feat.local:5601
+//    node seed-private-locations.mjs --base-url http://localhost:5601
 //    node seed-private-locations.mjs --base-url ... --space naims
 //    node seed-private-locations.mjs --base-url ... --enable-space-awareness
 //    node seed-private-locations.mjs --base-url ... --precreate-share
@@ -36,7 +36,7 @@ const NAME_PREFIX = 'qa-pl';
 
 function parseArgs(argv) {
   const a = {
-    baseUrl: 'http://kibana-feat.local:5601',
+    baseUrl: 'http://localhost:5601',
     user: 'elastic',
     pass: 'changeme',
     space: 'naims',

@@ -22,11 +22,6 @@ New here? Follow **Your first day** below. The [more docs](#more-docs) at the en
 - [ ] **Docker Desktop or Rancher Desktop**, running. Needed for Synthetics test data and serverless mode.
 - [ ] **nvm**. The scripts run `nvm use`, which picks the Node version from each branch's `.nvmrc`.
 - [ ] **tmux**: `brew install tmux`. The shortcuts in this README assume the `~/.tmux.conf` below (prefix **Ctrl-a**); with tmux's default config the prefix is Ctrl-b.
-- [ ] `**/etc/hosts**` entries (required: the two main sessions start Kibana on these host names). Add them with:
-  ```bash
-  echo "127.0.0.1 kibana-main.local kibana-feat.local" | sudo tee -a /etc/hosts
-  ```
-
 - Optional: **oblt-cli** for [Remote ES](docs/remote-es.md).
 
 Suggested `~/.tmux.conf`
@@ -93,7 +88,7 @@ cd <env-setup-dir>/hub && npm install && npm start   # then open http://localhos
 ### Stop and start again
 
 - `Ctrl-a d` detaches: you leave tmux, everything keeps running.
-- `./dev-start.sh` the next morning starts `kibana-feat` if it is missing and attaches again. `kibana-main` is optional (a second Kibana and Elasticsearch): add `--with-main`, or `START_MAIN=true` in `~/.kibana-dev.conf`.
+- `./dev-start.sh` the next morning creates `kibana-feat` if it is missing, starts ES and Kibana if the session exists but they are stopped, and attaches. To only look at a session without starting anything, use `./dev-start.sh attach feat`. `kibana-main` is optional (a second Kibana and Elasticsearch): add `--with-main`, or `START_MAIN=true` in `~/.kibana-dev.conf`.
 - `./dev-start.sh kill-all` stops every Kibana session.
 
 ## Daily workflow

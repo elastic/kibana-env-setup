@@ -22,8 +22,8 @@
 #                      Ignored when remote ES is configured. Default: false.
 #
 #  EXAMPLES:
-#    kbn-start.sh main-cluster --kibana-port 5602 --es-port 9201 --host kibana-main.local
-#    kbn-start.sh feat-cluster --kibana-port 5601 --es-port 9200 --host kibana-feat.local
+#    kbn-start.sh main-cluster --kibana-port 5602 --es-port 9201 --host localhost
+#    kbn-start.sh feat-cluster --kibana-port 5601 --es-port 9200 --host localhost
 #    kbn-start.sh slo-crash    --kibana-port 5603 --es-port 9202
 #    KBN_EXTRA_ARGS="--mockIdpPlugin.enabled=false" kbn-start.sh main
 # ============================================================
