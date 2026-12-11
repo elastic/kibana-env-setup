@@ -199,18 +199,21 @@ case "$1" in
 
   tbs)
     # Tail-based sampling settings (internal Kibana API, behind the apm.managedTailSamplingEnabled flag).
-    #   run-data tbs          → save the starter config and enable sampling (re-run safe)
-    #   run-data tbs status   → show what is saved
-    # The control API behind it is still a mock: nothing reaches a collector.
+    #   run-data tbs                          → save the starter config and enable sampling (re-run safe)
+    #   run-data tbs status                   → show what is saved
+    #   run-data tbs break control-api-failed → make the (local, mock) control API fail, save again: policyState "failed"
+    #   run-data tbs fix control-api-failed   → make it work again, save again: policyState "synced"
+    # The control API behind it is still a mock: nothing reaches a collector. break and fix need the
+    # local control API switch (POST /internal/tail_sampling/_local_control_api/<ok|fail|slow>).
     wait_for_kibana
     local TBS_URL="http://localhost:${KIBANA_PORT}/internal/tail_sampling"
     local TBS_AUTH="${DATA_USERNAME}:${DATA_PASSWORD}"
     local TBS_ACTION="${2:-save}"
 
-    # _tbs_call <method> [json body]: prints the body, then the HTTP code on the last line.
+    # _tbs_call <method> [json body] [path suffix]: prints the body, then the HTTP code on the last line.
     _tbs_call() {
-      local method="$1" body="$2"
-      curl -s -w '\n%{http_code}' -X "$method" "$TBS_URL" \
+      local method="$1" body="$2" suffix="$3"
+      curl -s -w '\n%{http_code}' -X "$method" "${TBS_URL}${suffix}" \
         -H "kbn-xsrf: true" -H "x-elastic-internal-origin: Kibana" -H "Content-Type: application/json" \
         -u "$TBS_AUTH" --max-time 30 ${body:+-d "$body"}
     }
@@ -230,8 +233,10 @@ case "$1" in
     fi
     [[ "$tbs_code" == "200" ]] || _tbs_fail "Could not read the tail-sampling settings (HTTP $tbs_code): $tbs_body"
 
-    case "$TBS_ACTION" in
-      save)
+    # _tbs_save: save the starter config from the settings just read in $tbs_body. Sets $tbs_saved to
+    # the response body; stops with a message when Kibana refuses.
+    local tbs_saved
+    _tbs_save() {
         local tbs_payload tbs_put tbs_put_code
         # Send the stored version back when a config exists, or Kibana rejects the save as a conflict.
         tbs_payload=$(TBS_BODY="$tbs_body" python3 -c '
@@ -252,12 +257,48 @@ print(json.dumps(body))
         tbs_put=$(_tbs_call PUT "$tbs_payload")
         tbs_put_code="${tbs_put##*$'\n'}"
         [[ "$tbs_put_code" == "200" ]] || _tbs_fail "Saving the tail-sampling config failed (HTTP $tbs_put_code): ${tbs_put%$'\n'*}"
+        tbs_saved="${tbs_put%$'\n'*}"
+    }
+    # _tbs_policy_state: the policyState in $tbs_saved
+    _tbs_policy_state() {
+      TBS_BODY="$tbs_saved" python3 -c '
+import json, os
+r = json.loads(os.environ["TBS_BODY"])
+print(r.get("policyState"))
+'
+    }
+    # _tbs_simulate <ok|fail|slow>: switch the local control API (404 = no switch in this Kibana)
+    _tbs_simulate() {
+      local out code
+      out=$(_tbs_call POST "" "/_local_control_api/$1")
+      code="${out##*$'\n'}"
+      if [[ "$code" == "404" ]]; then
+        _tbs_fail "This Kibana has no local control API switch (HTTP 404). Break and fix need the _local_control_api routes of the tail-sampling PR (elastic/kibana 309301), and a local, not a real, control API."
+      fi
+      [[ "$code" == "200" ]] || _tbs_fail "Could not switch the local control API to $1 (HTTP $code): ${out%$'\n'*}"
+    }
+
+    case "$TBS_ACTION" in
+      save)
+        _tbs_save
         echo "✅  Tail-based sampling is on: keep errors, keep traces over 2 s, sample 10% of the rest."
-        TBS_BODY="${tbs_put%$'\n'*}" python3 -c '
+        TBS_BODY="$tbs_saved" python3 -c '
 import json, os
 r = json.loads(os.environ["TBS_BODY"])
 print("    policyState:", r.get("policyState"), "| policies:", len(r["config"]["policies"]))
 '
+        ;;
+      break|fix)
+        [[ "$3" == "control-api-failed" ]] || _tbs_fail "Unknown tail-sampling scenario '$3'. Use: control-api-failed"
+        if [[ "$TBS_ACTION" == "break" ]]; then
+          _tbs_simulate fail
+          _tbs_save
+          echo "💥  The control API is failing. The config is saved, policyState is now: $(_tbs_policy_state)"
+        else
+          _tbs_simulate ok
+          _tbs_save
+          echo "🩹  The control API works again. policyState is now: $(_tbs_policy_state)"
+        fi
         ;;
       status)
         TBS_BODY="$tbs_body" python3 -c '
@@ -272,7 +313,7 @@ else:
 '
         ;;
       *)
-        echo "Usage: run-data tbs [save|status]"
+        echo "Usage: run-data tbs [save|status|break control-api-failed|fix control-api-failed]"
         exit 1
         ;;
     esac

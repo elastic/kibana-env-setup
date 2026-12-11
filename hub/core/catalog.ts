@@ -257,7 +257,7 @@ export const CATALOG: StarterSet[] = [
     ],
     // Nothing is written to Elasticsearch: the step checks the API answer itself and fails on any error.
     verify: { indexPattern: '', description: 'the tail-sampling settings were saved' },
-    breakFixScenarios: [],
+    breakFixScenarios: ['control-api-failed'],
     tryNext: [
       'Check the saved config: run-data tbs status shows it enabled with its three policies.',
       'Open the tail-sampling settings in APM: three policies, sampling on.',

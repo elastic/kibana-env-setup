@@ -32,6 +32,13 @@ test('a scenario runs fixed arguments: the caller can pick it, never supply a co
   assert.deepEqual(scenarioAsSet(getScenario('agent-offline'), 'fix').steps[0].args, ['synthetics', 'fix', 'agent-offline']);
 });
 
+test('a tail-sampling scenario runs the tbs command, not synthetics', () => {
+  const scenario = getScenario('control-api-failed');
+  assert.deepEqual(scenarioAsSet(scenario, 'break').steps[0].args, ['tbs', 'break', 'control-api-failed']);
+  assert.deepEqual(scenarioAsSet(scenario, 'fix').steps[0].args, ['tbs', 'fix', 'control-api-failed']);
+  assert.deepEqual(scenario.requires, ['kibana'], 'it needs neither Docker nor a stateful worktree');
+});
+
 test('every scenario is a scenario run-data.sh knows and belongs to a real set', async () => {
   const { CATALOG } = await import('../core/catalog.ts');
   for (const scenario of SCENARIOS) {

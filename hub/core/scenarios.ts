@@ -56,6 +56,31 @@ export const SCENARIOS: Scenario[] = [
     requires: ['kibana', 'docker', 'stateful'],
     caveats: [],
   },
+  {
+    id: 'control-api-failed',
+    command: 'tbs',
+    title: 'Control API failed',
+    summary: 'Makes the control API fail',
+    setId: 'apm-tbs-basic',
+    breaks:
+      'Switches the local control API to failing and saves the sampling config again: the config is stored, but the control API call fails.',
+    youWillSee: [
+      'The saved config has policyState "failed" (run-data tbs status shows it): it is stored but may not be applied.',
+      'The Kibana log has a warning "apply failed" with "simulated apply failure".',
+    ],
+    visibleAfter: 'at once',
+    visibleAfterMinutes: 0,
+    waiting: {
+      break: 'The control API is failing and the config was saved again: policyState is "failed".',
+      fix: 'The control API works again and the config was saved again: policyState is "synced".',
+    },
+    lookAt: [{ label: 'APM settings', path: '/app/apm/settings' }],
+    fixes: 'Switches the local control API back to normal and saves the config again: policyState becomes "synced".',
+    requires: ['kibana'],
+    caveats: [
+      'Needs the local control API switch (the _local_control_api routes) in the tail-sampling routes of this Kibana. It does not exist for a real control API.',
+    ],
+  },
 ];
 
 export function getScenario(id: string): Scenario {
@@ -85,7 +110,7 @@ export function scenarioAsSet(scenario: Scenario, action: 'break' | 'fix'): Star
     steps: [
       {
         description: `${action === 'break' ? 'Inject' : 'Revert'} the "${scenario.id}" scenario`,
-        args: ['synthetics', action, scenario.id],
+        args: [scenario.command ?? 'synthetics', action, scenario.id],
         longRunning: false,
       },
     ],

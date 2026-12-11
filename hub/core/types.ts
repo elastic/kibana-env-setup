@@ -66,6 +66,8 @@ export interface SloSpec {
 export interface Scenario {
   /** The id run-data.sh knows. */
   id: string;
+  /** Which run-data.sh command runs it: `run-data <command> break|fix <id>`. Defaults to synthetics. */
+  command?: 'synthetics' | 'tbs';
   title: string;
   /** The set that has to be running first. */
   setId: string;
