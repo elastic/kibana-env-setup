@@ -2454,9 +2454,11 @@ cmd_clean() {
     if [[ -d "$ES_DATA_BASE" ]]; then
       local total_size
       total_size=$(du -sh "$ES_DATA_BASE" 2>/dev/null | awk '{print $1}')
+      # Declare before the loop: zsh prints the values if `local` is re-run on an
+      # already-declared variable (second iteration onwards).
+      local name size
       for folder in "$ES_DATA_BASE"/*/; do
         [[ -d "$folder" ]] || continue
-        local name size
         name=$(basename "$folder")
         size=$(du -sh "$folder" 2>/dev/null | awk '{print $1}')
         echo "  ${BLUE}↳${NC} $name  ($size)"
