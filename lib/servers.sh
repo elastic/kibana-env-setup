@@ -96,17 +96,17 @@ stop_session_servers() {
 
   # Kill Kibana process by port (pane 1)
   echo "${BLUE}→${NC} Stopping Kibana (port $kibana_port)..."
-  if lsof -ti :${kibana_port} &>/dev/null; then
-    lsof -ti :${kibana_port} | xargs kill 2>/dev/null || true
+  if lsof -ti :${kibana_port} -sTCP:LISTEN &>/dev/null; then
+    lsof -ti :${kibana_port} -sTCP:LISTEN | xargs kill 2>/dev/null || true
     local wait_count=0
-    while lsof -ti :${kibana_port} &>/dev/null && [[ $wait_count -lt 15 ]]; do
+    while lsof -ti :${kibana_port} -sTCP:LISTEN &>/dev/null && [[ $wait_count -lt 15 ]]; do
       sleep 2
       wait_count=$((wait_count + 1))
     done
     # Force-kill if still hanging
-    if lsof -ti :${kibana_port} &>/dev/null; then
+    if lsof -ti :${kibana_port} -sTCP:LISTEN &>/dev/null; then
       echo "${YELLOW}⚠${NC} Kibana didn't exit cleanly, force-killing..."
-      lsof -ti :${kibana_port} | xargs kill -9 2>/dev/null || true
+      lsof -ti :${kibana_port} -sTCP:LISTEN | xargs kill -9 2>/dev/null || true
       sleep 1
     fi
   fi
@@ -121,10 +121,10 @@ stop_session_servers() {
   # Kill ES process by port (pane 0) — local only
   elif [[ "$is_remote" != true ]]; then
     echo "${BLUE}→${NC} Stopping ES (port $es_port)..."
-    if lsof -ti :${es_port} &>/dev/null; then
-      lsof -ti :${es_port} | xargs kill 2>/dev/null || true
+    if lsof -ti :${es_port} -sTCP:LISTEN &>/dev/null; then
+      lsof -ti :${es_port} -sTCP:LISTEN | xargs kill 2>/dev/null || true
       local wait_count=0
-      while lsof -ti :${es_port} &>/dev/null && [[ $wait_count -lt 10 ]]; do
+      while lsof -ti :${es_port} -sTCP:LISTEN &>/dev/null && [[ $wait_count -lt 10 ]]; do
         sleep 2
         wait_count=$((wait_count + 1))
       done

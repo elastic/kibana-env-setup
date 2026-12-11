@@ -4,8 +4,11 @@
 #  Only defines functions; sourced by dev-start.sh.
 # ============================================================
 
+# Only a process LISTENING on the port counts. Without -sTCP:LISTEN, lsof also lists every client
+# connected to it (a browser tab, the data hub), so a stopped Kibana looked busy, and stopping
+# by port killed those clients too.
 port_in_use() {
-  lsof -i ":$1" &>/dev/null
+  lsof -i ":$1" -sTCP:LISTEN &>/dev/null
 }
 
 # Collect all Kibana and ES ports already assigned in worktree kibana.dev.yml files,
