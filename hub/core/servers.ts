@@ -13,22 +13,32 @@ export const isServersSetId = (setId: string) => setId.startsWith('servers:');
 /** How long after a successful start Kibana still counts as "starting" before it is plain "down". */
 export const STARTUP_WINDOW_MINUTES = 15;
 
+/** What the servers of a worktree are doing right now, as far as the hub's own jobs tell. */
+export type ServersActivity = 'starting' | 'restarting' | 'stopping';
+
 /**
- * True while Kibana is on its way up: the last start or stop job of this worktree is a start that
- * launched fine, it ended less than STARTUP_WINDOW_MINUTES ago, and Kibana is not answering yet.
- * Worked out from the jobs and the clock, like a scenario's waiting state, so the start job itself
- * stays short and never blocks a Stop or Restart. The hub forgets this when it restarts.
+ * Looks at the last start or stop job of the worktree:
+ * - a start that is running: 'starting', or 'restarting' when Kibana still answers;
+ * - a stop that is running: 'stopping';
+ * - a start that launched fine less than STARTUP_WINDOW_MINUTES ago while Kibana is not answering
+ *   yet: 'starting' (the launch job is short; Kibana needs minutes after it).
+ * Worked out from the jobs and the clock, like a scenario's waiting state, so nothing blocks a Stop
+ * or Restart. The hub forgets this when it restarts.
  */
-export function serversStarting(
+export function serversActivity(
   jobs: Array<Pick<Job, 'setId' | 'worktree' | 'status' | 'endedAt'>>,
   worktree: string,
   kibanaUp: boolean,
   now = Date.now()
-): boolean {
-  if (kibanaUp) return false;
+): ServersActivity | undefined {
   const last = jobs.filter((j) => j.worktree === worktree && isServersSetId(j.setId)).at(-1);
-  if (!last || last.setId !== serversSetId('start') || last.status !== 'succeeded' || !last.endedAt) return false;
-  return now - Date.parse(last.endedAt) < STARTUP_WINDOW_MINUTES * 60_000;
+  if (!last) return undefined;
+  const isStart = last.setId === serversSetId('start');
+  if (last.status === 'running') return isStart ? (kibanaUp ? 'restarting' : 'starting') : 'stopping';
+  if (isStart && last.status === 'succeeded' && !kibanaUp && last.endedAt) {
+    return now - Date.parse(last.endedAt) < STARTUP_WINDOW_MINUTES * 60_000 ? 'starting' : undefined;
+  }
+  return undefined;
 }
 
 export function serversAsSet(action: ServersAction, config: WorktreeConfig): StarterSet {

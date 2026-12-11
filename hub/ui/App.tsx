@@ -29,7 +29,7 @@ import type {
   Worktree,
 } from './api.ts';
 import { scenarioState } from '../core/scenarios.ts';
-import { isServersSetId, serversStarting } from '../core/servers.ts';
+import { isServersSetId, serversActivity } from '../core/servers.ts';
 import { AgentBuilderPanel } from './components/AgentBuilderPanel.tsx';
 import { GET_STARTED_SETS, GetStarted, type GetStartedStep } from './components/GetStarted.tsx';
 import { JobPanel } from './components/JobPanel.tsx';
@@ -211,11 +211,16 @@ export function App() {
       await loadJobs();
     });
 
-  // Launched, but Kibana is not answering yet: shown as "starting" instead of "down".
-  const serversStartingNow = current ? serversStarting(jobs, current.name, current.kibanaUp) : false;
+  // What the servers are doing: a start, restart or stop running, or Kibana still coming up after a launch.
+  const activity = current ? serversActivity(jobs, current.name, current.kibanaUp) : undefined;
+  /** For the worktree list: what is going on, or "down". Nothing for a worktree that is up and idle. */
+  const stateTag = (w: Worktree) => {
+    const a = serversActivity(jobs, w.name, w.kibanaUp);
+    return a ? ` (${a})` : w.kibanaUp ? '' : ' (down)';
+  };
 
   // While a start or stop runs, or Kibana is coming up, check the status more often than every 15 s.
-  const fastStatus = serversWorking || serversStartingNow;
+  const fastStatus = serversWorking || Boolean(activity);
   useEffect(() => {
     if (!fastStatus) return;
     const timer = setInterval(() => loadWorktrees().catch(() => {}), JOB_POLL_MS);
@@ -321,7 +326,7 @@ export function App() {
               key="kibana"
               worktree={current}
               working={serversWorking}
-              starting={serversStartingNow}
+              activity={activity}
               onStart={() => serversAction('start')}
               onStop={() => serversAction('stop')}
             />
@@ -336,7 +341,7 @@ export function App() {
             onChange={(e) => setSelected(e.target.value)}
             options={worktrees.map((w) => ({
               value: w.name,
-              text: `${w.name} :${w.kibanaPort}${w.kibanaUp ? '' : serversStarting(jobs, w.name, w.kibanaUp) ? ' (starting)' : ' (down)'}${w.isRemote ? ' · remote' : ''}${w.isServerless ? ' · serverless' : ''}`,
+              text: `${w.name} :${w.kibanaPort}${stateTag(w)}${w.isRemote ? ' · remote' : ''}${w.isServerless ? ' · serverless' : ''}`,
             }))}
           />,
         ]}

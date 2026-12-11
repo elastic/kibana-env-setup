@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import Path from 'node:path';
 import { Runner, runDataCommand } from '../core/runner.ts';
 import type { CommandFor } from '../core/runner.ts';
-import { STARTUP_WINDOW_MINUTES, serversAsSet, serversStarting } from '../core/servers.ts';
+import { STARTUP_WINDOW_MINUTES, serversActivity, serversAsSet } from '../core/servers.ts';
 import type { Job } from '../core/types.ts';
 import { createService } from '../server/service.ts';
 import { CONFIG, okProbes, waitFor } from './helpers.ts';
@@ -51,7 +51,7 @@ test('start runs a job that passes the worktree folder, and the job can be liste
   assert.match(job.log.join('\n'), new RegExp(`ran dev-start restart ${CONFIG.path.replace(/[/\\.]/g, '\\$&')} --no-attach`));
   // The Jobs list shows every job: a servers job must not break it.
   const view = service.getJob(job.id);
-  assert.match(view.nextSteps.join(' '), /Launched.*starting/);
+  assert.match(view.nextSteps.join(' '), /Started.*starting/);
   assert.ok(service.listJobs(20).some((j) => j.id === job.id));
 });
 
@@ -98,29 +98,36 @@ test('a running start or stop cannot be cancelled, so it never ends half done', 
 
 const ended = (minutesAgo: number, now: number) => new Date(now - minutesAgo * 60_000).toISOString();
 
+const NOW = Date.parse('2026-12-11T12:00:00Z');
+const job = (setId: 'servers:start' | 'servers:stop', status: Job['status'], minutesAgo = 0, worktree = 'a') => ({
+  setId,
+  worktree,
+  status,
+  endedAt: status === 'running' ? undefined : ended(minutesAgo, NOW),
+});
+
 test('Kibana counts as starting after a launched start, until it answers or the window passes', () => {
-  const now = Date.parse('2026-12-11T12:00:00Z');
-  const start = (minutesAgo: number, status: Job['status'] = 'succeeded') => ({
-    setId: 'servers:start',
-    worktree: 'a',
-    status,
-    endedAt: ended(minutesAgo, now),
-  });
-  assert.equal(serversStarting([start(2)], 'a', false, now), true);
-  assert.equal(serversStarting([start(2)], 'a', true, now), false, 'Kibana answers: no longer starting');
-  assert.equal(serversStarting([start(STARTUP_WINDOW_MINUTES + 1)], 'a', false, now), false, 'window over: plain down');
-  assert.equal(serversStarting([start(2, 'failed')], 'a', false, now), false, 'a launch that failed is not starting');
-  assert.equal(serversStarting([start(2)], 'b', false, now), false, 'another worktree');
-  assert.equal(serversStarting([], 'a', false, now), false);
+  assert.equal(serversActivity([job('servers:start', 'succeeded', 2)], 'a', false, NOW), 'starting');
+  assert.equal(serversActivity([job('servers:start', 'succeeded', 2)], 'a', true, NOW), undefined, 'Kibana answers: done');
+  assert.equal(
+    serversActivity([job('servers:start', 'succeeded', STARTUP_WINDOW_MINUTES + 1)], 'a', false, NOW),
+    undefined,
+    'window over: plain down'
+  );
+  assert.equal(serversActivity([job('servers:start', 'failed', 2)], 'a', false, NOW), undefined, 'a failed launch');
+  assert.equal(serversActivity([job('servers:start', 'succeeded', 2)], 'b', false, NOW), undefined, 'another worktree');
+  assert.equal(serversActivity([], 'a', false, NOW), undefined);
+});
+
+test('while a start runs it is starting, or restarting when Kibana still answers; a running stop is stopping', () => {
+  assert.equal(serversActivity([job('servers:start', 'running')], 'a', false, NOW), 'starting');
+  assert.equal(serversActivity([job('servers:start', 'running')], 'a', true, NOW), 'restarting');
+  assert.equal(serversActivity([job('servers:stop', 'running')], 'a', true, NOW), 'stopping');
 });
 
 test('a stop after the start ends the starting state', () => {
-  const now = Date.parse('2026-12-11T12:00:00Z');
-  const jobs = [
-    { setId: 'servers:start', worktree: 'a', status: 'succeeded' as const, endedAt: ended(3, now) },
-    { setId: 'servers:stop', worktree: 'a', status: 'succeeded' as const, endedAt: ended(1, now) },
-  ];
-  assert.equal(serversStarting(jobs, 'a', false, now), false);
+  const jobs = [job('servers:start', 'succeeded', 3), job('servers:stop', 'succeeded', 1)];
+  assert.equal(serversActivity(jobs, 'a', false, NOW), undefined);
 });
 
 test('colour codes from dev-start.sh are removed from the job log', async () => {

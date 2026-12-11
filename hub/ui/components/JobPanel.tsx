@@ -24,8 +24,11 @@ const STATUS: Record<string, { color: string; label: (job: JobView) => string }>
           ? 'Ingesting'
           : `Setting up (step ${job.currentStep} of ${job.totalSteps})`,
   },
-  // A start only launches Kibana; whether it is up is the menu's job to say.
-  succeeded: { color: 'success', label: (job) => (job.setId === 'servers:start' ? 'Launched' : 'Done') },
+  // A start only starts Kibana; whether it is up is the menu's job to say.
+  succeeded: {
+    color: 'success',
+    label: (job) => (job.setId === 'servers:start' ? 'Started' : job.setId === 'servers:stop' ? 'Stopped' : 'Done'),
+  },
   failed: { color: 'danger', label: () => 'Failed' },
   stopped: { color: 'subdued', label: () => 'Stopped' },
 };
