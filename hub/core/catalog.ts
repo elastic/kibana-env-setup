@@ -211,7 +211,7 @@ export const CATALOG: StarterSet[] = [
       'service map and dependencies',
       'APM error rate and latency',
     ],
-    tags: ['apm', 'trace', 'transaction', 'span', 'service', 'latency', 'synthtrace', 'tbs', 'sampling'],
+    tags: ['apm', 'trace', 'transaction', 'span', 'service', 'latency', 'synthtrace'],
     requires: ['kibana'],
     steps: [
       {
@@ -231,6 +231,41 @@ export const CATALOG: StarterSet[] = [
       'Open a transaction to see a trace waterfall with an Elasticsearch span and a custom span.',
     ],
     explore: [{ label: 'APM service inventory', path: '/app/apm/services' }],
+  },
+  {
+    id: 'apm-tbs-basic',
+    title: 'APM tail-based sampling',
+    tagline: 'Sampling saved and enabled',
+    summary:
+      'A saved, enabled tail-based sampling config with three policies. The control API behind it is still a mock, so nothing reaches a collector.',
+    contents: [
+      'Policy "keep-errors": keeps every trace with an error status.',
+      'Policy "keep-slow": keeps traces slower than 2 seconds.',
+      'Policy "sample-the-rest": keeps 10% of all other traces.',
+      'Saved through the tail-sampling settings API (PUT /internal/tail_sampling), so it is enabled with policyState synced.',
+      'Caveat: the control API is a mock for now. The settings page shows the config, but no sampling happens on the data.',
+    ],
+    useCases: ['tail-based sampling settings', 'sampling policies', 'APM settings page'],
+    tags: ['apm', 'tbs', 'tail', 'sampling', 'policy', 'policies', 'trace', 'settings'],
+    requires: ['kibana'],
+    steps: [
+      {
+        description: 'Save the starter tail-based sampling config and enable it',
+        args: ['tbs'],
+        longRunning: false,
+      },
+    ],
+    // Nothing is written to Elasticsearch: the step checks the API answer itself and fails on any error.
+    verify: { indexPattern: '', description: 'the tail-sampling settings were saved' },
+    breakFixScenarios: [],
+    tryNext: [
+      'Check the saved config: run-data tbs status shows it enabled with its three policies.',
+      'Open the tail-sampling settings in APM: three policies, sampling on.',
+      'Add apm-simple to send traces through APM; the control API is a mock, so sampling is not applied yet.',
+    ],
+    explore: [{ label: 'APM settings', path: '/app/apm/settings' }],
+    notes:
+      'Needs a Kibana with the tail-sampling routes (elastic/kibana PR 309301) and apm.managedTailSamplingEnabled: true under feature_flags.overrides in kibana.dev.yml. Without them the step stops with a 404 and says what to add.',
   },
 ];
 

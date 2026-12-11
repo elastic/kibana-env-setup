@@ -139,7 +139,7 @@ async function rest(method: string, path: string, headers: Record<string, string
 test('web API returns the same results as the tools', async () => {
   const sets = await rest('GET', '/api/sets');
   assert.equal(sets.status, 200);
-  assert.equal(sets.data.sets.length, 4);
+  assert.equal(sets.data.sets.length, 5);
   const rec = await rest('POST', '/api/recommend', { 'x-hub-request': '1' }, { useCase: 'SLO burn rate alerts' });
   assert.equal(rec.data.recommendations[0].id, 'slo-burning');
   const wts = await rest('GET', '/api/worktrees');

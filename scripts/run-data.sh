@@ -5,6 +5,7 @@
 #  USAGE:
 #    run-data slo [good|bad|mixed]            → ingest SLO fake_stack data (default: good)
 #    run-data apm [scenario]                  → live APM data via synthtrace (default: simple_trace)
+#    run-data tbs [save|status]               → save the starter tail-based sampling config (needs the TBS routes + flag) / show it
 #    run-data synthetics --legacy             → same, but via the stock Kibana script (fallback; --rm containers, port 8220)
 #    run-data synthetics                     → create synthetics private location
 #    run-data synthetics monitors            → create ~40 monitors + mock data (idempotent, uses existing locations)
@@ -194,6 +195,87 @@ case "$1" in
     env "${tls_env[@]}" node scripts/synthtrace "$scenario" --live \
       --target="$es_target" \
       --kibana="$kbn_target"
+    ;;
+
+  tbs)
+    # Tail-based sampling settings (internal Kibana API, behind the apm.managedTailSamplingEnabled flag).
+    #   run-data tbs          → save the starter config and enable sampling (re-run safe)
+    #   run-data tbs status   → show what is saved
+    # The control API behind it is still a mock: nothing reaches a collector.
+    wait_for_kibana
+    local TBS_URL="http://localhost:${KIBANA_PORT}/internal/tail_sampling"
+    local TBS_AUTH="${DATA_USERNAME}:${DATA_PASSWORD}"
+    local TBS_ACTION="${2:-save}"
+
+    # _tbs_call <method> [json body]: prints the body, then the HTTP code on the last line.
+    _tbs_call() {
+      local method="$1" body="$2"
+      curl -s -w '\n%{http_code}' -X "$method" "$TBS_URL" \
+        -H "kbn-xsrf: true" -H "x-elastic-internal-origin: Kibana" -H "Content-Type: application/json" \
+        -u "$TBS_AUTH" --max-time 30 ${body:+-d "$body"}
+    }
+    _tbs_fail() {
+      echo "❌  $1"
+      exit 1
+    }
+
+    local tbs_get tbs_code tbs_body
+    tbs_get=$(_tbs_call GET)
+    tbs_code="${tbs_get##*$'\n'}"
+    tbs_body="${tbs_get%$'\n'*}"
+    if [[ "$tbs_code" == "404" ]]; then
+      _tbs_fail "Tail-based sampling is not available (HTTP 404). Check that this worktree has the tail-sampling routes (elastic/kibana PR 309301) and that config/kibana.dev.yml sets:
+    feature_flags.overrides:
+      apm.managedTailSamplingEnabled: true"
+    fi
+    [[ "$tbs_code" == "200" ]] || _tbs_fail "Could not read the tail-sampling settings (HTTP $tbs_code): $tbs_body"
+
+    case "$TBS_ACTION" in
+      save)
+        local tbs_payload tbs_put tbs_put_code
+        # Send the stored version back when a config exists, or Kibana rejects the save as a conflict.
+        tbs_payload=$(TBS_BODY="$tbs_body" python3 -c '
+import json, os
+current = json.loads(os.environ["TBS_BODY"])
+body = {
+    "processor": "tail_sampling",
+    "config": {"policies": [
+        {"name": "keep-errors", "type": "status_code", "status_code": {"status_codes": ["ERROR"]}},
+        {"name": "keep-slow", "type": "latency", "latency": {"threshold_ms": 2000}},
+        {"name": "sample-the-rest", "type": "probabilistic", "probabilistic": {"sampling_percentage": 10}},
+    ]},
+}
+if current.get("saved") and current.get("version"):
+    body["version"] = current["version"]
+print(json.dumps(body))
+') || _tbs_fail "Could not build the tail-sampling config (is python3 installed?)."
+        tbs_put=$(_tbs_call PUT "$tbs_payload")
+        tbs_put_code="${tbs_put##*$'\n'}"
+        [[ "$tbs_put_code" == "200" ]] || _tbs_fail "Saving the tail-sampling config failed (HTTP $tbs_put_code): ${tbs_put%$'\n'*}"
+        echo "✅  Tail-based sampling is on: keep errors, keep traces over 2 s, sample 10% of the rest."
+        TBS_BODY="${tbs_put%$'\n'*}" python3 -c '
+import json, os
+r = json.loads(os.environ["TBS_BODY"])
+print("    policyState:", r.get("policyState"), "| policies:", len(r["config"]["policies"]))
+'
+        ;;
+      status)
+        TBS_BODY="$tbs_body" python3 -c '
+import json, os
+r = json.loads(os.environ["TBS_BODY"])
+if not r.get("saved"):
+    print("No tail-sampling config saved yet. Run: run-data tbs")
+else:
+    print("enabled:", r["enabled"], "| policyState:", r.get("policyState"), "| updatedBy:", r.get("updatedBy"))
+    for p in r["config"]["policies"]:
+        print("  -", p["name"], "(" + p["type"] + ")")
+'
+        ;;
+      *)
+        echo "Usage: run-data tbs [save|status]"
+        exit 1
+        ;;
+    esac
     ;;
 
   synthetics)
@@ -1811,7 +1893,7 @@ if ts:
     ;;
 
   *)
-    echo "Usage: run-data [slo|apm|synthetics]"
+    echo "Usage: run-data [slo|apm|tbs|synthetics]"
     exit 1
     ;;
 esac

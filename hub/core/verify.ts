@@ -14,6 +14,11 @@ export async function verifySet(
   config: WorktreeConfig,
   get: HttpGet = httpGet
 ): Promise<VerifyResult> {
+  // A set that writes nothing to Elasticsearch (apm-tbs-basic) has no index to count: its step
+  // already fails on any error from Kibana, so reaching this point means it worked.
+  if (!set.verify.indexPattern) {
+    return { ok: true, count: null, detail: set.verify.description };
+  }
   const url = `${config.esHost}/${encodeURIComponent(set.verify.indexPattern)}/_count?ignore_unavailable=true`;
   try {
     const { status, body } = await get(url, { ...config, timeoutMs: 10000 });

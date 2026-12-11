@@ -42,6 +42,7 @@ Use another port with `HUB_PORT=7900 npm start`. **Restart the hub after every c
 | `slo-healthy` | Fake application logs and metrics that behave, plus an availability SLO that stays Healthy. | Kibana |
 | `slo-burning` | The same application failing, plus an SLO that is Violated and a burn-rate rule with an active alert. | Kibana |
 | `apm-simple` | Three services with traces, about half of the transactions failing. | Kibana |
+| `apm-tbs-basic` | A saved, enabled tail-based sampling config with three policies (the control API is still a mock). Needs the tail-sampling routes and the `apm.managedTailSamplingEnabled` flag. | Kibana |
 | `synthetics-minimal` | Four mock monitors (some Up, some Down) and a private location. | Kibana, Docker, stateful (local) Elasticsearch |
 
 Notes:
