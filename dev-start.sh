@@ -2737,14 +2737,14 @@ cmd_doctor() {
   local node_v node_major node_minor
   node_v=$(node -v 2>/dev/null)
   if [[ -z "$node_v" ]]; then
-    _dr_warn "node is not on PATH in this shell (the scripts load the right version per branch with nvm; only the data hub needs Node 22.18 or newer)"
+    _dr_ok "node is not on PATH in this shell (the scripts and the data hub load it with nvm)"
   else
     node_major="${node_v#v}"; node_major="${node_major%%.*}"
     node_minor="${node_v#v*.}"; node_minor="${node_minor%%.*}"
     if [[ "$node_major" -gt 22 ]] || { [[ "$node_major" -eq 22 ]] && [[ "$node_minor" -ge 18 ]]; }; then
       _dr_ok "node $node_v (the data hub needs 22.18 or newer)"
     else
-      _dr_warn "node $node_v in this shell; the data hub needs 22.18 or newer" "nvm install 24 && nvm use 24 before npm start in hub/"
+      _dr_ok "node $node_v in this shell; the data hub switches to Node 24 on its own (npm start)"
     fi
   fi
 

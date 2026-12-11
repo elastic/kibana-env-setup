@@ -10,7 +10,7 @@
   "scripts": {
     "build:ui": "esbuild ui/main.tsx --bundle --outfile=ui/dist/app.js --format=esm --minify --jsx=automatic --log-level=warning",
     "prestart": "npm run build:ui",
-    "start": "node server/main.ts",
+    "start": "bash start.sh",
     "test": "node --test \"test/*.test.ts\""
   },
   "dependencies": {
