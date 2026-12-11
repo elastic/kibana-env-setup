@@ -118,7 +118,15 @@ cmd_restart() {
     return
   fi
 
+  # Fail early, before anything is stopped, when serverless ES cannot start.
+  require_docker_for_session "$dir" || return 1
+
   stop_session_servers "$session" "$dir" "$kibana_port" "$es_port" "$is_remote"
+
+  # Clear the pane so watch_session_launch only sees this start, not an old error.
+  tmux send-keys -t "${session}:servers.0" C-l
+  sleep 1
+  tmux clear-history -t "${session}:servers.0" 2>/dev/null
 
   # Re-launch kbn-start in the left pane
   echo "${BLUE}→${NC} Re-launching kbn-start..."
@@ -139,5 +147,6 @@ cmd_restart() {
     echo "   Kibana  → http://localhost:${kibana_port}"
     echo "   ES      → http://localhost:${es_port}"
   fi
+  watch_session_launch "$session" "$target"
   echo ""
 }

@@ -18,6 +18,42 @@ read_session_ports() {
   fi
 }
 
+# Serverless ES runs in Docker. Check that Docker answers before anything is stopped or started,
+# so a beginner sees the reason and the fix here, not buried in a tmux pane.
+# $1 worktree dir. Returns 1 (after printing why) when Docker is needed and not running.
+require_docker_for_session() {
+  local dir="$1"
+  [[ -z "$(get_serverless_type "$dir")" ]] && return 0
+  if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+    echo "${RED}Error:${NC} Docker is not running, and serverless ES needs it."
+    echo "  Start Rancher Desktop (or Docker Desktop), wait until it is ready, then run this command again."
+    return 1
+  fi
+}
+
+# After kbn-start was typed into a session's left pane, watch its first seconds. kbn-start
+# reports problems as "Error: ..." lines (Docker not running, wrong Node, ...). Show them here
+# instead of leaving the reason in a pane nobody opened. Always print how to follow the rest.
+# $1 session  $2 target as typed by the user (for the attach hint)
+watch_session_launch() {
+  local session="$1" target="$2" waited=0 errors=""
+  while (( waited < 20 )); do
+    sleep 2
+    waited=$((waited + 2))
+    errors=$(tmux capture-pane -p -t "${session}:servers.0" 2>/dev/null | grep -E '^Error:' | head -3)
+    [[ -n "$errors" ]] && break
+  done
+  if [[ -n "$errors" ]]; then
+    echo ""
+    echo "${RED}✗${NC} Kibana did not start. The session says:"
+    echo "$errors" | sed 's/^/    /'
+    echo "  Fix that, then run ${GREEN}./dev-start.sh restart $target${NC} again."
+  else
+    echo "  Starting up (the first start can take several minutes)."
+  fi
+  echo "  Follow it live: ${GREEN}./dev-start.sh attach $target${NC}  (press your tmux prefix, then d, to leave it running)"
+}
+
 # Stop ES and Kibana of one session and leave both server panes at a clean shell prompt.
 # $1 session  $2 worktree dir  $3 Kibana port  $4 ES port  $5 is_remote (true|false)
 stop_session_servers() {
