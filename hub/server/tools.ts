@@ -203,7 +203,7 @@ export function createHubServer(service: HubService, options: HubServerOptions =
     {
       title: 'Status of hub-created SLOs and rules',
       description:
-        'Reads from Kibana the current status of every SLO the hub created in a worktree (Healthy, Degrading, Violated or No data, with SLI value and remaining error budget) and of every burn-rate rule (active alerts on its last run). Use this whenever the developer asks how an SLO or alert is doing. sliValue and errorBudgetRemaining are ratios: 0.95 means 95%, -19 means -1900%. Each entry has the setId to pass to cleanup_resources. dataAgeMinutes is how old the set\'s newest event is: 5 or more means no data is arriving (its job is not running), so a burn-rate alert recovers while the SLO keeps its status.',
+        'Reads from Kibana the current status of every SLO the hub created in a worktree (Healthy, Degrading, Violated or No data, with SLI value and remaining error budget) and of every burn-rate rule (active alerts on its last run). Use this whenever the developer asks how an SLO or alert is doing. sliValue and errorBudgetRemaining are ratios: 0.95 means 95%, -19 means -1900%. Each entry has the setId to pass to cleanup_resources. dataAgeMinutes is how old the set\'s newest event is: 5 or more means no data is arriving (its job is not running), so a burn-rate alert recovers within a few hours while the SLO keeps its status.',
       inputSchema: { worktree: worktreeArg },
     },
     async ({ worktree }) => safely(() => service.resourcesStatus(wt(worktree)))

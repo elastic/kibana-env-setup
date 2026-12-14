@@ -118,7 +118,7 @@ export function afterResourcesStatus(
   const steps: string[] = [];
   for (const { setId, ageMinutes } of staleSets(slos.map((s) => ({ setId: s.setId ?? null, dataAgeMinutes: s.dataAgeMinutes ?? null })))) {
     steps.push(
-      `No new ${setId} data for ${formatAge(ageMinutes)}: its job is not running (a hub restart stops it). The SLO keeps its status, but a burn-rate alert recovers without new data. Run ${setId} again for fresh data.`
+      `No new ${setId} data for ${formatAge(ageMinutes)}: its job is not running (a hub restart stops it). The SLO keeps its status, but a burn-rate alert recovers within a few hours without new data. Run ${setId} again for fresh data.`
     );
   }
   if (slos.some((s) => s.status === 'NO_DATA' || s.status === 'UNKNOWN')) {

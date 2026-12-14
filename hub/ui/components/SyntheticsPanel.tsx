@@ -40,10 +40,10 @@ export function headline(status: SyntheticsView): { color: string; text: string 
   }
   const notRunning = status.privateLocations.filter(isDead).reduce((n, l) => n + l.monitors, 0);
   if (notRunning > 0) {
-    return { color: 'danger', text: `${notRunning} of ${total} monitors are on a location with no online agent.` };
+    return { color: 'danger', text: `${notRunning} of ${total} monitors are on a location with no online agent` };
   }
   if (status.privateLocations.some((l) => l.agentsOnline === null)) {
-    return { color: 'subdued', text: `${total} monitors (${summary(status.counts)}). Agent status unknown.` };
+    return { color: 'subdued', text: `${total} monitors (${summary(status.counts)}) · agent status unknown` };
   }
   // Same rule as the next steps: an offline agent with an online neighbour is a leftover record.
   const needsAttention = status.agents.some(
@@ -56,7 +56,7 @@ export function headline(status: SyntheticsView): { color: string; text: string 
       )
   );
   if (needsAttention) {
-    return { color: 'warning', text: `${total} monitors (${summary(status.counts)}). An agent needs attention.` };
+    return { color: 'warning', text: `${total} monitors (${summary(status.counts)}) · an agent needs attention` };
   }
   return { color: 'success', text: `${total} monitors (${summary(status.counts)}), agents online` };
 }
