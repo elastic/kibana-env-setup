@@ -88,7 +88,11 @@ export const CATALOG: StarterSet[] = [
       { label: 'SLO list', path: '/app/slos' },
       { label: 'Create another SLO on this data', path: '/app/slos/create' },
     ],
-    resources: { slo: fakeStackAvailabilitySlo('slo-healthy', 'good'), burnRateRule: false },
+    resources: {
+      slo: fakeStackAvailabilitySlo('slo-healthy', 'good'),
+      burnRateRule: false,
+      freshness: { index: 'kbn-data-forge*', field: 'labels.scenario', value: 'good' },
+    },
     dataReset: { indexPattern: FAKE_STACK_INDICES, sharedWith: ['slo-burning'] },
   },
   {
@@ -127,7 +131,11 @@ export const CATALOG: StarterSet[] = [
       { label: 'SLO list', path: '/app/slos' },
       { label: 'Alerts', path: '/app/observability/alerts' },
     ],
-    resources: { slo: fakeStackAvailabilitySlo('slo-burning', 'bad'), burnRateRule: true },
+    resources: {
+      slo: fakeStackAvailabilitySlo('slo-burning', 'bad'),
+      burnRateRule: true,
+      freshness: { index: 'kbn-data-forge*', field: 'labels.scenario', value: 'bad' },
+    },
     dataReset: { indexPattern: FAKE_STACK_INDICES, sharedWith: ['slo-healthy'] },
   },
   {

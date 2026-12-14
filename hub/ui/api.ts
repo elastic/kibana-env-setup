@@ -43,9 +43,12 @@ export interface SloStatus {
   status: string;
   sliValue: number | null;
   errorBudgetRemaining: number | null;
+  setId: string | null;
+  dataAgeMinutes: number | null;
 }
 
 export interface RuleStatus {
+  setId: string | null;
   name: string;
   id: string;
   url: string;

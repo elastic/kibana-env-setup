@@ -34,6 +34,20 @@ export const runDataCommand: CommandFor = (step, config) =>
     ? { cmd: 'zsh', args: [DEV_START, ...step.args], cwd: CLONE_DIR }
     : { cmd: 'zsh', args: [RUN_DATA, ...step.args], cwd: config.path };
 
+/**
+ * What Ctrl-C stops, said at the moment it happens. A hub restart ends every running job, so
+ * continuous data (the SLO sets) stops without any other sign: SLOs keep their status and
+ * burn-rate alerts recover. Null when nothing is running.
+ */
+export function shutdownNotice(jobs: Job[]): string | null {
+  const running = jobs.filter((j) => j.status === 'running');
+  if (running.length === 0) return null;
+  const sets = [...new Set(running.map((j) => j.setId))].join(', ');
+  return running.length === 1
+    ? `Stopping 1 running job (${sets}): the data it writes stops. Run it again after the restart.`
+    : `Stopping ${running.length} running jobs (${sets}): the data they write stops. Run them again after the restart.`;
+}
+
 export interface RunnerOptions {
   commandFor?: CommandFor;
   maxLogLines?: number;

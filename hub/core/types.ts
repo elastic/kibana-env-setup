@@ -45,6 +45,12 @@ export interface StarterSet {
   resources?: {
     slo: SloSpec;
     burnRateRule: boolean;
+    /**
+     * Where this set's own events land, to tell whether data is still arriving (newest @timestamp).
+     * A burn-rate alert recovers when data stops, while the SLO keeps its status: this is how the
+     * hub notices. field/value is a match query, the ES form of the SLO's KQL filter.
+     */
+    freshness?: { index: string; field: string; value: string };
   };
   notes?: string;
 }

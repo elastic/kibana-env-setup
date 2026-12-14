@@ -1,4 +1,5 @@
 import type { Recommendation } from './advisor.ts';
+import { formatAge, staleSets } from './freshness.ts';
 import type { SyntheticsStatus } from './synthetics.ts';
 import type { TbsStatus } from './tbs.ts';
 import type { Job, PrerequisiteReport, Scenario, StarterSet } from './types.ts';
@@ -107,11 +108,19 @@ export function afterCleanup(deleted: number): string[] {
     : ['Nothing to clean up: the hub has not created any SLOs or rules in this worktree.'];
 }
 
-export function afterResourcesStatus(slos: Array<{ name: string; status: string }>, ruleCount: number): string[] {
+export function afterResourcesStatus(
+  slos: Array<{ name: string; status: string; setId?: string | null; dataAgeMinutes?: number | null }>,
+  ruleCount: number
+): string[] {
   if (slos.length === 0 && ruleCount === 0) {
     return ['The hub has not created any SLOs or rules here yet. Run slo-healthy or slo-burning to get some.'];
   }
   const steps: string[] = [];
+  for (const { setId, ageMinutes } of staleSets(slos.map((s) => ({ setId: s.setId ?? null, dataAgeMinutes: s.dataAgeMinutes ?? null })))) {
+    steps.push(
+      `No new ${setId} data for ${formatAge(ageMinutes)}: its job is not running (a hub restart stops it). The SLO keeps its status, but a burn-rate alert recovers without new data. Run ${setId} again for fresh data.`
+    );
+  }
   if (slos.some((s) => s.status === 'NO_DATA' || s.status === 'UNKNOWN')) {
     steps.push('Kibana updates SLO summaries about once a minute. A new SLO can show No data at first: check again shortly.');
   }

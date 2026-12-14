@@ -167,6 +167,36 @@ test('resources_status reads SLO summaries and active alerts', async () => {
   assert.equal(status.rules[0].setId, 'slo-burning');
 });
 
+test('resources_status reports how old the set\'s newest event is, per SLO', async () => {
+  const kibana = fakeKibana();
+  await createResources(getSet('slo-burning'), CONFIG, { request: kibana.request });
+  const now = Date.parse('2026-12-15T10:00:00Z');
+  const queries: unknown[] = [];
+  const request: HttpRequest = async (method, url, options, body) => {
+    if (method === 'POST' && new URL(url).pathname.endsWith('/_search')) {
+      queries.push({ path: decodeURIComponent(new URL(url).pathname), body });
+      return { status: 200, body: JSON.stringify({ aggregations: { latest: { value: now - 3 * 3600_000 } } }) };
+    }
+    return kibana.request(method, url, options, body);
+  };
+  const status = await resourcesStatus(CONFIG, { request, now: () => now });
+  assert.equal(status.slos[0].dataAgeMinutes, 180);
+  assert.equal(status.slos[0].lastEventAt, '2026-12-15T07:00:00.000Z');
+  assert.deepEqual(queries, [
+    {
+      path: '/kbn-data-forge*/_search',
+      body: { size: 0, query: { match: { 'labels.scenario': 'bad' } }, aggs: { latest: { max: { field: '@timestamp' } } } },
+    },
+  ]);
+});
+
+test('resources_status leaves the data age empty when ES can\'t say', async () => {
+  const kibana = fakeKibana();
+  await createResources(getSet('slo-burning'), CONFIG, { request: kibana.request });
+  const status = await resourcesStatus(CONFIG, { request: kibana.request });
+  assert.equal(status.slos[0].dataAgeMinutes, null, 'the fake answers 404 to _search');
+});
+
 test('reset without confirm only previews: nothing is deleted', async () => {
   const kibana = fakeKibana();
   const result = await resetData(getSet('slo-burning'), CONFIG, [], { request: kibana.request });

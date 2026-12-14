@@ -2,6 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { httpRequest } from './http.ts';
 import type { HttpRequest } from './http.ts';
 import { verifySet } from './verify.ts';
+import { CATALOG } from './catalog.ts';
 import type { HttpGet } from './http.ts';
 import type { Job, ResourceItem, SloSpec, StarterSet, WorktreeConfig } from './types.ts';
 
@@ -74,6 +75,33 @@ export interface ResourceDeps {
   /** How long to wait for the set's first documents before creating resources. */
   waitForDataMs?: number;
   pollMs?: number;
+  /** Clock for the data age, replaceable in tests. */
+  now?: () => number;
+}
+
+/** Newest @timestamp of a set's own events, or null when there are none or ES can't be read. */
+async function latestEventAt(
+  config: WorktreeConfig,
+  freshness: NonNullable<NonNullable<StarterSet['resources']>['freshness']>,
+  request: HttpRequest
+): Promise<number | null> {
+  try {
+    const { status, body } = await request(
+      'POST',
+      `${config.esHost}/${encodeURIComponent(freshness.index)}/_search?ignore_unavailable=true`,
+      { ...config, timeoutMs: 10000 },
+      {
+        size: 0,
+        query: { match: { [freshness.field]: freshness.value } },
+        aggs: { latest: { max: { field: '@timestamp' } } },
+      }
+    );
+    if (status !== 200) return null;
+    const value = parse(body).aggregations?.latest?.value;
+    return typeof value === 'number' ? value : null;
+  } catch {
+    return null;
+  }
 }
 
 function parse(body: string): any {
@@ -220,6 +248,10 @@ export interface SloStatus {
   sliValue: number | null;
   errorBudgetRemaining: number | null;
   summaryUpdatedAt: string | null;
+  /** Newest event of this set's data (ISO), null when unknown. */
+  lastEventAt: string | null;
+  /** Minutes since lastEventAt, null when unknown. STALE_DATA_MINUTES (freshness.ts) or more: no data is arriving. */
+  dataAgeMinutes: number | null;
 }
 
 export interface RuleStatus {
@@ -237,7 +269,7 @@ export interface RuleStatus {
 /** Reads back what Kibana says about the hub's SLOs and rules: status, SLI, budget, active alerts. */
 export async function resourcesStatus(
   config: WorktreeConfig,
-  { request = httpRequest }: ResourceDeps = {}
+  { request = httpRequest, now = Date.now }: ResourceDeps = {}
 ): Promise<{ slos: SloStatus[]; rules: RuleStatus[] }> {
   const defs = await request(
     'GET',
@@ -254,8 +286,13 @@ export async function resourcesStatus(
     });
     const slo = res.status === 200 ? parse(res.body) : undefined;
     const summary = slo?.summary;
+    const setId = setIdFromTags(def.tags ?? slo?.tags);
+    const freshness = CATALOG.find((s) => s.id === setId)?.resources?.freshness;
+    const latest = freshness ? await latestEventAt(config, freshness, request) : null;
     slos.push({
-      setId: setIdFromTags(def.tags ?? slo?.tags),
+      lastEventAt: latest === null ? null : new Date(latest).toISOString(),
+      dataAgeMinutes: latest === null ? null : Math.max(0, Math.floor((now() - latest) / 60000)),
+      setId,
       name: def.name,
       id: def.id,
       url: `${config.kibanaUrl}/app/slos/${encodeURIComponent(def.id)}`,

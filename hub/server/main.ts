@@ -1,5 +1,5 @@
 import { provisionForJob } from '../core/resources.ts';
-import { Runner } from '../core/runner.ts';
+import { Runner, shutdownNotice } from '../core/runner.ts';
 import { startHub } from './app.ts';
 
 const port = Number(process.env.HUB_PORT ?? 7801);
@@ -24,6 +24,8 @@ const shutdown = async () => {
     console.log(`Shutdown took more than ${FORCE_EXIT_MS / 1000}s, exiting anyway.`);
     process.exit(1);
   }, FORCE_EXIT_MS).unref();
+  const notice = shutdownNotice(runner.list());
+  if (notice) console.log(notice);
   runner.stopAll();
   await hub.close();
   process.exit(0);
