@@ -104,6 +104,9 @@ async function handleApi(
   if (method === 'GET' && path === '/synthetics') {
     return send(res, 200, await service.syntheticsStatus(requireString(url.searchParams.get('worktree'), 'worktree')));
   }
+  if (method === 'GET' && path === '/tbs') {
+    return send(res, 200, await service.tbsStatus(requireString(url.searchParams.get('worktree'), 'worktree')));
+  }
   if (method === 'GET' && path === '/scenarios') return send(res, 200, service.listScenarios());
   if (method === 'POST' && (path === '/scenarios/break' || path === '/scenarios/fix')) {
     const scenarioId = requireString(body.scenarioId, 'scenarioId');

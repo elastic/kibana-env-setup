@@ -59,6 +59,7 @@ test('exposes the expected tools', async () => {
       'setup_agent_builder',
       'stop_job',
       'synthetics_status',
+      'tbs_status',
       'verify_set',
     ]
   );

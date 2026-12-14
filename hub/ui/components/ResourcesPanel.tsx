@@ -11,12 +11,12 @@ import {
   EuiPopover,
   EuiSpacer,
 } from '@elastic/eui';
-import type { RuleStatus, SloStatus, StarterSet, SyntheticsView } from '../api.ts';
+import type { RuleStatus, SloStatus, StarterSet, SyntheticsView, TbsView } from '../api.ts';
 import { Row, RowList } from './Row.tsx';
 import { headline } from './SyntheticsPanel.tsx';
 
 /**
- * The Status tab: one line each for SLOs, alerts and Synthetics, each linking to the Kibana page
+ * The Status tab: one line each for SLOs, alerts, Synthetics and (where available) tail-based sampling, each linking to the Kibana page
  * with the details. Not a second Kibana: counts and a colour, nothing more.
  */
 
@@ -44,6 +44,17 @@ function alertSummary(rules: RuleStatus[]) {
     : { color: 'success', text: `${ruleText} · no active alerts` };
 }
 
+/** One line for tail-based sampling. TBS has no Kibana page yet, so there is no link. */
+export function tbsSummary(tbs: TbsView) {
+  if (tbs.notes.length) return { color: 'subdued', text: 'Could not read the settings.' };
+  if (!tbs.saved) return { color: 'subdued', text: 'Not set up. Run apm-tbs-basic.' };
+  if (!tbs.enabled) return { color: 'subdued', text: 'Off' };
+  const on = `On · ${tbs.policies} polic${tbs.policies === 1 ? 'y' : 'ies'}`;
+  if (tbs.policyState === 'failed') return { color: 'danger', text: `${on} · the control API failed` };
+  if (tbs.policyState === 'pending') return { color: 'warning', text: `${on} · waiting for the control API` };
+  return { color: 'success', text: `${on} · synced` };
+}
+
 type Confirm = { kind: 'cleanup' } | { kind: 'reset'; set: StarterSet };
 
 export function ResourcesPanel({
@@ -52,6 +63,7 @@ export function ResourcesPanel({
   slos,
   rules,
   synthetics,
+  tbs,
   resettableSets,
   busy,
   onRefresh,
@@ -63,6 +75,8 @@ export function ResourcesPanel({
   slos: SloStatus[];
   rules: RuleStatus[];
   synthetics?: SyntheticsView;
+  /** Left out, or not available, on a Kibana without the tail-sampling routes: the line is hidden. */
+  tbs?: TbsView;
   resettableSets: StarterSet[];
   busy: boolean;
   onRefresh: () => void;
@@ -94,6 +108,12 @@ export function ResourcesPanel({
         <Row name="Synthetics" detail={<EuiHealth color={synth.color}>{synth.text}</EuiHealth>}>
           {open('/app/synthetics')}
         </Row>
+        {tbs?.available && (
+          <Row
+            name="Tail-based sampling"
+            detail={<EuiHealth color={tbsSummary(tbs).color}>{tbsSummary(tbs).text}</EuiHealth>}
+          />
+        )}
       </RowList>
       <EuiSpacer size="m" />
       <EuiFlexGroup gutterSize="s" responsive={false} wrap>

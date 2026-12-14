@@ -1,11 +1,13 @@
 import type { AgentBuilderSetup } from '../core/agent-builder.ts';
 import type { AgentInfo, LocationInfo, MonitorInfo, SyntheticsStatus } from '../core/synthetics.ts';
+import type { TbsStatus } from '../core/tbs.ts';
 import type { Job, PrerequisiteReport, ResourceItem, Scenario, StarterSet, WorktreeInfo } from '../core/types.ts';
 
 export type { StarterSet };
 export type AgentBuilderResult = AgentBuilderSetup & { nextSteps: string[] };
 export type { AgentInfo, LocationInfo, MonitorInfo };
 export type SyntheticsView = SyntheticsStatus & { worktree: string; nextSteps: string[] };
+export type TbsView = TbsStatus & { worktree: string; nextSteps: string[] };
 
 export interface Link {
   label: string;
@@ -93,6 +95,7 @@ export const api = {
     ),
   synthetics: (worktree: string) =>
     call<SyntheticsView>('GET', `/synthetics?worktree=${encodeURIComponent(worktree)}`),
+  tbs: (worktree: string) => call<TbsView>('GET', `/tbs?worktree=${encodeURIComponent(worktree)}`),
   scenarios: () => call<{ scenarios: Scenario[]; nextSteps: string[] }>('GET', '/scenarios'),
   breakScenario: (scenarioId: string, worktree: string) =>
     call<RunResult>('POST', '/scenarios/break', { scenarioId, worktree }),

@@ -26,6 +26,7 @@ import type {
   SloStatus,
   StarterSet,
   SyntheticsView,
+  TbsView,
   Worktree,
 } from './api.ts';
 import { scenarioState } from '../core/scenarios.ts';
@@ -92,6 +93,7 @@ export function App() {
     nextSteps: [],
   });
   const [synthetics, setSynthetics] = useState<SyntheticsView>();
+  const [tbs, setTbs] = useState<TbsView>();
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [agentSetup, setAgentSetup] = useState<AgentBuilderResult>();
   const [getStarted, setGetStarted] = useState<GetStartedStep[]>();
@@ -179,6 +181,17 @@ export function App() {
     const timer = setInterval(() => loadSynthetics().catch(() => {}), SLOW_POLL_MS);
     return () => clearInterval(timer);
   }, [loadSynthetics]);
+
+  const loadTbs = useCallback(async () => {
+    if (!current?.kibanaUp) return setTbs(undefined);
+    setTbs(await api.tbs(current.name));
+  }, [current?.name, current?.kibanaUp]);
+
+  useEffect(() => {
+    loadTbs().catch(() => setTbs(undefined));
+    const timer = setInterval(() => loadTbs().catch(() => setTbs(undefined)), SLOW_POLL_MS);
+    return () => clearInterval(timer);
+  }, [loadTbs]);
 
   // Results belong to one worktree: switching clears what was shown for another.
   useEffect(() => setGetStarted(undefined), [selected]);
@@ -309,6 +322,7 @@ export function App() {
 
   const agentResult = agentSetup?.worktree === current?.name ? agentSetup : undefined;
   const syntheticsHere = synthetics?.worktree === current?.name ? synthetics : undefined;
+  const tbsHere = tbs?.worktree === current?.name ? tbs : undefined;
 
   return (
     <EuiPageTemplate restrictWidth={1100} panelled={false}>
@@ -451,11 +465,12 @@ export function App() {
               slos={resources.slos}
               rules={resources.rules}
               synthetics={syntheticsHere}
+              tbs={tbsHere}
               resettableSets={sets.filter((s) => s.dataReset && !s.dataReset.sharedWith.some((other) => other < s.id))}
               busy={Boolean(busy.resources)}
               onRefresh={() =>
                 withBusy('resources', async () => {
-                  await Promise.all([loadResources(), loadSynthetics()]);
+                  await Promise.all([loadResources(), loadSynthetics(), loadTbs()]);
                 })
               }
               onCleanup={() =>

@@ -1,5 +1,6 @@
 import type { Recommendation } from './advisor.ts';
 import type { SyntheticsStatus } from './synthetics.ts';
+import type { TbsStatus } from './tbs.ts';
 import type { Job, PrerequisiteReport, Scenario, StarterSet } from './types.ts';
 
 /**
@@ -212,6 +213,28 @@ export function afterSyntheticsStatus(status: SyntheticsStatus): string[] {
   }
   if (steps.length === 0) steps.push('Everything looks healthy. Try a failure scenario to see how it shows up here.');
   return steps;
+}
+
+export function afterTbsStatus(status: TbsStatus): string[] {
+  if (!status.available) {
+    return [
+      'Tail-based sampling is not available in this Kibana: it needs the tail-sampling routes (elastic/kibana PR 309301) and apm.managedTailSamplingEnabled: true under feature_flags.overrides in config/kibana.dev.yml.',
+    ];
+  }
+  if (status.notes.length) return [...status.notes, 'Check that Kibana is running, then ask again.'];
+  if (!status.saved) return ['No tail-sampling config saved yet. Run apm-tbs-basic to save one with three policies.'];
+  if (!status.enabled) return ['A config is saved but sampling is off. Run apm-tbs-basic to turn it on again.'];
+  if (status.policyState === 'failed') {
+    return [
+      'The config is saved, but the control API call failed, so it may not be applied. If you broke it on purpose, fix the "Control API failed" scenario (id control-api-failed): press Fix on the hub page, or ask in chat. Otherwise look for "apply failed" in the Kibana log.',
+    ];
+  }
+  if (status.policyState === 'pending') {
+    return ['The config is saved and Kibana is waiting for the control API to answer. Check again in a few seconds.'];
+  }
+  return [
+    'The config is saved and the control API accepted it. Try the "Control API failed" scenario (id control-api-failed) to see how a failed call shows up.',
+  ];
 }
 
 export const SCENARIO_INTRO =

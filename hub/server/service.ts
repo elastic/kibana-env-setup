@@ -2,9 +2,11 @@ import { recommend } from '../core/advisor.ts';
 import { getSet, listSets } from '../core/catalog.ts';
 import { SCENARIOS, getScenario, scenarioAsSet, scenarioState } from '../core/scenarios.ts';
 import { syntheticsStatus } from '../core/synthetics.ts';
+import { tbsStatus } from '../core/tbs.ts';
 import {
   SCENARIO_INTRO,
   afterSyntheticsStatus,
+  afterTbsStatus,
   afterCleanup,
   afterListWorktrees,
   afterScenarioStart,
@@ -309,6 +311,13 @@ export function createService(deps: HubDeps) {
       const config = resolve(await pickWorktree(worktree));
       const status = await syntheticsStatus(config, { request: deps.resourceDeps?.request });
       return { ...status, worktree: config.name, nextSteps: afterSyntheticsStatus(status) };
+    },
+
+    /** The saved APM tail-based sampling config and whether the control API took it. */
+    async tbsStatus(worktree?: string) {
+      const config = resolve(await pickWorktree(worktree));
+      const status = await tbsStatus(config, { request: deps.resourceDeps?.request });
+      return { ...status, worktree: config.name, nextSteps: afterTbsStatus(status) };
     },
 
     listScenarios() {

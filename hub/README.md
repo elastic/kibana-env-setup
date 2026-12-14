@@ -66,6 +66,14 @@ How to use them:
 - In Claude: ask, for example, "break the Synthetics agent", "how are my monitors?" or "fix it" (`break_scenario`, `synthetics_status`, `fix_scenario`).
 - In Kibana's Agent Builder: the same questions work once you press the setup button again (it imports the new tools). Turn on "Require user confirmation" for `break_scenario` if you want Kibana to ask first.
 
+## Failure scenario (APM tail-based sampling)
+
+Needs a Kibana with the tail-sampling routes (elastic/kibana PR 309301), `apm.managedTailSamplingEnabled: true` under `feature_flags.overrides` in `config/kibana.dev.yml`, and Kibana in dev mode (`yarn start`, which `kdev` uses). Run **apm-tbs-basic** first.
+
+- **control-api-failed** makes the local control API fail and saves the config again: the config is stored, but `policyState` is `failed`. Fix makes it work again (`synced`).
+- The **Status** tab has a "Tail-based sampling" line (on, how many policies, synced / waiting / failed). It only shows on a Kibana where tail-based sampling is available. `synced` means the control API accepted the config, not that collectors run it.
+- In Claude or Agent Builder: ask "is my tail-based sampling config applied?" (`tbs_status`).
+
 ## Chat with the hub inside Kibana (Agent Builder)
 
 With Kibana running, open the **Chat in Kibana** tab and press **Set up** (or use Get started). It creates:

@@ -17,6 +17,7 @@ import type { WorktreeConfig } from './types.ts';
 /** The tools the agent gets. list_jobs and setup_agent_builder are left out on purpose. */
 export const AGENT_TOOLS = [
   'synthetics_status',
+  'tbs_status',
   'list_scenarios',
   'break_scenario',
   'fix_scenario',
@@ -42,7 +43,7 @@ After every tool call, tell the developer the "nextSteps" from the result, brief
 Never guess a worktree or a set id: leave the worktree out, and take set ids from list_sets or recommend.
 Before deleting data, call reset_data without confirm, explain what would be deleted, and ask. Only call it with confirm after they agree.
 Do not create SLOs or rules yourself; the tools do that.
-For Synthetics monitors and private locations, call synthetics_status; never guess their state.
+For Synthetics monitors and private locations, call synthetics_status; for APM tail-based sampling, call tbs_status. Never guess their state.
 Failure scenarios break things on purpose for testing. Only call break_scenario when the developer asks for it. Then say what they will see, where, and after how long, and that fix_scenario undoes it.`;
 
 export interface AgentBuilderDeps {

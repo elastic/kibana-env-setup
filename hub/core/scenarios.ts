@@ -65,7 +65,7 @@ export const SCENARIOS: Scenario[] = [
     breaks:
       'Switches the local control API to failing and saves the sampling config again: the config is stored, but the control API call fails.',
     youWillSee: [
-      'The saved config has policyState "failed" (run-data tbs status shows it): it is stored but may not be applied.',
+      'The saved config has policyState "failed" (the Status tab shows it): it is stored but may not be applied.',
       'The Kibana log has a warning "apply failed" with "simulated apply failure".',
     ],
     visibleAfter: 'at once',
@@ -78,7 +78,7 @@ export const SCENARIOS: Scenario[] = [
     fixes: 'Switches the local control API back to normal and saves the config again: policyState becomes "synced".',
     requires: ['kibana'],
     caveats: [
-      'Needs the local control API switch (the _local_control_api routes) in the tail-sampling routes of this Kibana. It does not exist for a real control API.',
+      'Needs the local control API switch (the _local_control_api routes) in the tail-sampling routes of this Kibana, and Kibana running in dev mode (yarn start). It does not exist for a real control API.',
     ],
   },
 ];

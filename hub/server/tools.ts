@@ -11,7 +11,7 @@ export type { HubDeps } from './service.ts';
 export const SERVER_INSTRUCTIONS = `${HUB_NAME} gives Kibana developers ready-made test data ("starter sets") in their local Kibana worktrees.
 Every tool result has a "nextSteps" list. After each call, pass those suggestions on to the developer briefly, in plain words, so they always know what they can do next. Many users are new to Kibana Observability and do not know what to ask.
 Re-running a set is safe: the SLOs and rules it created earlier are reused, never duplicated. Do not create SLOs or rules for a set yourself; the hub does it.
-To check how the hub's SLOs and rules are doing, call resources_status; never guess their state. For Synthetics monitors and private locations, call synthetics_status.
+To check how the hub's SLOs and rules are doing, call resources_status; never guess their state. For Synthetics monitors and private locations, call synthetics_status. For APM tail-based sampling, call tbs_status.
 Failure scenarios (list_scenarios, break_scenario, fix_scenario) break things on purpose for testing; only break something when the developer asks.
 For a clean start of a set: stop its jobs, call cleanup_resources, call reset_data, then run_set again. Explain this order when the developer asks for a fresh start.
 The hub also has a web page at http://localhost:7801/ that shows the same sets, jobs and SLO status. Mention it if the developer prefers clicking.`;
@@ -247,6 +247,17 @@ export function createHubServer(service: HubService, options: HubServerOptions =
       inputSchema: { worktree: worktreeArg },
     },
     async ({ worktree }) => safely(() => service.syntheticsStatus(wt(worktree)))
+  );
+
+  server.registerTool(
+    'tbs_status',
+    {
+      title: 'Tail-based sampling status',
+      description:
+        'Reads the APM tail-based sampling config saved in a worktree: whether one is saved, whether sampling is on, how many policies it has, and policyState (synced: the control API accepted it; pending: waiting for it; failed: the call failed). Use it when the developer asks about tail-based sampling or TBS, or after break_scenario / fix_scenario with control-api-failed. "available": false means this Kibana has no tail-sampling routes or the feature flag is off. Never guess the state.',
+      inputSchema: { worktree: worktreeArg },
+    },
+    async ({ worktree }) => safely(() => service.tbsStatus(wt(worktree)))
   );
 
   const scenarioIdArg = z
