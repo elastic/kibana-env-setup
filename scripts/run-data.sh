@@ -273,7 +273,7 @@ print(r.get("policyState"))
       out=$(_tbs_call POST "" "/_local_control_api/$1")
       code="${out##*$'\n'}"
       if [[ "$code" == "404" ]]; then
-        _tbs_fail "This Kibana has no local control API switch (HTTP 404). Break and fix need the _local_control_api routes of the tail-sampling PR (elastic/kibana 309301), and a local, not a real, control API."
+        _tbs_fail "This Kibana has no local control API switch (HTTP 404). Break and fix need the _local_control_api routes of the tail-sampling PR (elastic/kibana 309301), Kibana running in dev mode, and a local, not a real, control API."
       fi
       [[ "$code" == "200" ]] || _tbs_fail "Could not switch the local control API to $1 (HTTP $code): ${out%$'\n'*}"
     }
