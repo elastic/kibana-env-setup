@@ -201,7 +201,13 @@ if [[ -n "$SERVERLESS_TYPE" ]]; then
           "export NVM_DIR=\"\$HOME/.nvm\" && [[ -s \"\$NVM_DIR/nvm.sh\" ]] && source \"\$NVM_DIR/nvm.sh\" && nvm use" \
           C-m
         sleep 2
-        # No per-port cookie flag here: serverless Kibana manages its own session config.
+        # No per-port cookie flag here, although serverless Kibana accepts xpack.security.cookieName:
+        # every start recreates the UIAM state (es serverless --kill), so a fixed name goes stale just
+        # like "sid", and a per-start name would pile up ignored cookies until the headers are too big.
+        # The stale cookie makes login fail with a 400, so say how to get past it instead.
+        tmux send-keys -t "$TMUX_TARGET_PANE" \
+          "echo \"Tip: login fails with a 400 (AUTHENTICATION.USER)? Clear the localhost cookies or use a private window.\"" \
+          C-m
         tmux send-keys -t "$TMUX_TARGET_PANE" \
           "${PM} serverless-${SERVERLESS_TYPE} --no-base-path --host=${KIBANA_HOST} --port=${KIBANA_PORT} --elasticsearch.hosts=https://localhost:${ES_PORT} ${KBN_EXTRA_ARGS}" \
           C-m
