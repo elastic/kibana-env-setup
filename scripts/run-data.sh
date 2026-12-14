@@ -786,13 +786,21 @@ except: pass
         # `run-data synthetics --legacy` → use the stock Kibana script (see below)
         local USE_LEGACY_PL=false
         [[ "$2" == "--legacy" ]] && USE_LEGACY_PL=true
-        # Serverless ES has no /_fleet/_fleet_msearch, which a self-hosted Fleet Server needs for
-        # agent check-in → the agent hangs in "Updating". Fail fast instead of timing out later.
-        if grep -q "^# Serverless:" "$YML" 2>/dev/null; then
-          echo "❌  Private locations aren't supported on local serverless: a Docker Fleet Server can't"
-          echo "    run against serverless ES (/_fleet/_fleet_msearch is not available there)."
-          echo "    Use a stateful worktree (dev-start.sh switch <branch>, no --serverless), --remote"
-          echo "    against a stateful oblt-cli cluster, or the cloud project's own Kibana (Elastic-managed Fleet)."
+        # Local serverless (EXPERIMENTAL, Dec 2026). Serverless ES only lets operator users call
+        # /_fleet/_fleet_msearch (@ServerlessScope(INTERNAL)), which Fleet Server needs for agent
+        # check-in. A Fleet Server bootstrapped the stateful way gets a normal service token and
+        # the agent hangs in "Updating". Kibana's dev resources ship an operator token for this
+        # (kbn-es serverless_resources/operator_users.yml: elastic/fleet-server/fleet-server-dev),
+        # so on serverless we run a STANDALONE Fleet Server with that token instead, as in
+        # x-pack/platform/plugins/shared/fleet/dev_docs/local_setup/developing_kibana_in_serverless.md.
+        local IS_SERVERLESS=false
+        grep -q "^# Serverless:" "$YML" 2>/dev/null && IS_SERVERLESS=true
+        if [[ "$IS_SERVERLESS" == true && "$USE_LEGACY_PL" == true ]]; then
+          echo "❌  --legacy (stock Kibana script) doesn't work on local serverless. Drop --legacy."
+          return 1
+        fi
+        if [[ "$IS_SERVERLESS" == true && "$SPACE" != "default" ]]; then
+          echo "❌  --space isn't supported on local serverless yet. Use the default space."
           return 1
         fi
         if [[ "$USE_LEGACY_PL" == true && "$SPACE" != "default" ]]; then
@@ -878,15 +886,19 @@ except: pass
         fi
 
         # 5. Wait (up to 60s) for fleet-server-policy to exist before launching Fleet Server
+        #    (not on serverless: a standalone Fleet Server has no policy)
         local fsp_code="" fsp_try
-        for fsp_try in {1..30}; do
+        [[ "$IS_SERVERLESS" == true ]] && fsp_code="skip"
+        [[ "$IS_SERVERLESS" != true ]] && for fsp_try in {1..30}; do
           fsp_code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 \
             "${KIBANA_BASE}/api/fleet/agent_policies/fleet-server-policy" \
             -H "kbn-xsrf: true" -u "${DATA_USERNAME}:${DATA_PASSWORD}" 2>/dev/null)
           [[ "$fsp_code" == "200" ]] && break
           sleep 2
         done
-        if [[ "$fsp_code" == "200" ]]; then
+        if [[ "$fsp_code" == "skip" ]]; then
+          echo "✓ Serverless: standalone Fleet Server, no fleet-server-policy needed"
+        elif [[ "$fsp_code" == "200" ]]; then
           echo "✓ fleet-server-policy exists"
         else
           echo "⚠  fleet-server-policy not found (HTTP ${fsp_code:-none}). Fleet Server will likely time out."
@@ -931,6 +943,51 @@ except Exception:
           echo "   (or: sed -i '' 's/host.docker.internal:[0-9]*/host.docker.internal:${FLEET_PORT}/' config/kibana.dev.yml)"
           echo "   then: run-data synthetics reset → restart Kibana → run-data synthetics"
         }
+        # Serverless: Fleet Server speaks plain http (no certificate mounted), authenticates to ES
+        # with Kibana's dev operator token, and the Fleet Server host + ES output must be
+        # preconfigured in kibana.dev.yml (Fleet's settings API is locked in serverless).
+        local fs_scheme="https"
+        local fs_token="${SERVERLESS_FLEET_SERVER_TOKEN:-AAEAAWVsYXN0aWMvZmxlZXQtc2VydmVyL2ZsZWV0LXNlcnZlci1kZXY6VVo1TWd6MnFTX3FVTWliWGNXNzlwQQ}"
+        local fs_fingerprint="${SERVERLESS_ES_CA_FINGERPRINT:-F71F73085975FD977339A1909EBFE2DF40DB255E0D5BB56FC37246BF383FFC84}"
+        local fs_image="${SERVERLESS_FLEET_SERVER_IMAGE:-docker.elastic.co/observability-ci/fleet-server:latest}"
+        if [[ "$IS_SERVERLESS" == true ]]; then
+          fs_scheme="http"
+          local sl_hosts
+          sl_hosts=$(curl -s --max-time 10 "$KIBANA_BASE/api/fleet/fleet_server_hosts" -H "kbn-xsrf: true" -u "$AUTH" 2>/dev/null \
+            | python3 -c "
+import sys, json
+try:
+    items = json.load(sys.stdin).get('items', [])
+    d = next((i for i in items if i.get('is_default')), None)
+    print(', '.join(d.get('host_urls', [])) if d else '')
+except Exception:
+    print('')
+" 2>/dev/null)
+          if [[ "$sl_hosts" != *"http://host.docker.internal:${FLEET_PORT}"* ]]; then
+            local sl_es_port="${ES_HOST##*:}"; sl_es_port="${sl_es_port%%/*}"
+            echo "❌  Kibana has no Fleet Server host for this worktree (found: ${sl_hosts:-none})."
+            echo "    Add this to config/kibana.dev.yml, restart Kibana, then run this again:"
+            echo ""
+            echo "xpack.fleet.fleetServerHosts:"
+            echo "  - id: default-fleet-server"
+            echo "    name: Default Fleet server"
+            echo "    is_default: true"
+            echo "    host_urls: ['http://host.docker.internal:${FLEET_PORT}']"
+            echo "xpack.fleet.outputs:"
+            echo "  - id: es-default-output"
+            echo "    name: Default output"
+            echo "    type: elasticsearch"
+            echo "    is_default: true"
+            echo "    is_default_monitoring: true"
+            echo "    hosts: ['https://host.docker.internal:${sl_es_port}']"
+            echo "    ca_trusted_fingerprint: ${fs_fingerprint}"
+            echo "    config:"
+            echo "      ssl:"
+            echo "        verification_mode: none"
+            return 1
+          fi
+        fi
+
         local fh_mismatch=""
         if [[ "$USE_LEGACY_PL" != true ]]; then
           fh_mismatch="$(_fleet_host_mismatch)"
@@ -1106,7 +1163,7 @@ except Exception:
             # Only the agent needs replacing: a running, healthy Fleet Server stays (recreating it
             # left another Offline record and a few minutes of "Unhealthy" while it started).
             if [[ "$fs_reuse" != true ]] && _rd_running "$fs_name" \
-                && curl -sk --max-time 5 "https://localhost:${FLEET_PORT}/api/status" | grep -qE 'HEALTHY|online'; then
+                && curl -sk --max-time 5 "${fs_scheme}://localhost:${FLEET_PORT}/api/status" | grep -qE 'HEALTHY|online'; then
               fs_reuse=true
             fi
           else
@@ -1148,7 +1205,23 @@ except Exception:
           [[ "$fs_reuse" != true ]] && docker rm -f "$fs_name" >/dev/null 2>&1
           [[ "$fs_reuse" == true ]] && echo "✓ Reusing running Fleet Server ${fs_name} (:${FLEET_PORT})"
           # --restart unless-stopped (not --rm): survives Docker Desktop restarts
-          if [[ "$fs_reuse" != true ]] && ! docker run -d --name "$fs_name" --restart unless-stopped \
+          local fs_started=true
+          if [[ "$fs_reuse" == true ]]; then
+            :
+          elif [[ "$IS_SERVERLESS" == true ]]; then
+            echo "▶ Serverless: standalone Fleet Server (${fs_image}) with the dev operator token"
+            docker run -d --name "$fs_name" --restart unless-stopped \
+              -e "ELASTICSEARCH_HOSTS=${d_es}" \
+              -e "ELASTICSEARCH_SERVICE_TOKEN=${fs_token}" \
+              -e "ELASTICSEARCH_CA_TRUSTED_FINGERPRINT=${fs_fingerprint}" \
+              -p "${FLEET_PORT}:8220" \
+              "$fs_image" >/dev/null || fs_started=false
+          fi
+          if [[ "$fs_started" != true ]]; then
+            echo "❌  Could not start Fleet Server container ${fs_name}"
+            echo "    If the image could not be pulled: docker login docker.elastic.co"
+            exit_code=125
+          elif [[ "$IS_SERVERLESS" != true && "$fs_reuse" != true ]] && ! docker run -d --name "$fs_name" --restart unless-stopped \
               -e FLEET_SERVER_ENABLE=1 -e "FLEET_SERVER_ELASTICSEARCH_HOST=${d_es}" \
               -e FLEET_SERVER_POLICY_ID=fleet-server-policy -e FLEET_INSECURE=1 \
               -e "KIBANA_HOST=${d_kibana}" -e "KIBANA_USERNAME=${DATA_USERNAME}" \
@@ -1160,7 +1233,7 @@ except Exception:
             echo "Waiting for Fleet Server on :${FLEET_PORT} (up to 120s)…"
             local fs_try fs_ok=false
             for fs_try in {1..40}; do
-              if curl -sk --max-time 5 "https://localhost:${FLEET_PORT}/api/status" | grep -qE 'HEALTHY|online'; then
+              if curl -sk --max-time 5 "${fs_scheme}://localhost:${FLEET_PORT}/api/status" | grep -qE 'HEALTHY|online'; then
                 fs_ok=true; break
               fi
               sleep 3
@@ -1168,7 +1241,7 @@ except Exception:
             if [[ "$fs_ok" != true ]]; then
               echo "❌  Fleet Server did not become healthy — docker logs ${fs_name}"; exit_code=143
             elif ! docker run -d --name "$ag_name" --restart unless-stopped \
-                -e "FLEET_URL=https://host.docker.internal:${FLEET_PORT}" -e FLEET_ENROLL=1 \
+                -e "FLEET_URL=${fs_scheme}://host.docker.internal:${FLEET_PORT}" -e FLEET_ENROLL=1 \
                 -e "FLEET_ENROLLMENT_TOKEN=${tok}" -e FLEET_INSECURE=1 \
                 "docker.elastic.co/elastic-agent/elastic-agent-complete:${agent_img_ver}" >/dev/null; then
               echo "❌  Could not start Agent container ${ag_name}"; exit_code=125

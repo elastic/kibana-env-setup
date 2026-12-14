@@ -164,7 +164,7 @@ export const CATALOG: StarterSet[] = [
       'icmp',
       'diagnosis',
     ],
-    requires: ['kibana', 'docker', 'stateful'],
+    requires: ['kibana', 'docker'],
     steps: [
       {
         description:

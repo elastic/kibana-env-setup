@@ -239,8 +239,15 @@ it "writes ports in the format the restart/list/status greps expect, plus the ty
   es_port=$(grep -E "^ *- \"?https?://localhost:" "$yml" | head -1 | sed 's|.*://localhost:||' | tr -d ' "')
   assert_eq "5603/9202/security" "$port/$es_port/$(get_serverless_type "$worktree")"
 
-it "contains no stateful-only xpack keys"
-  assert_file_not_contains "$yml" "^xpack\."
+it "has only the Fleet host and output xpack keys (private location), on this instance's ports"
+  keys=$(grep -E "^xpack\." "$yml" | sed 's/:.*//' | tr '\n' ' ')
+  hosts=$(grep -E "host_urls:|^ *hosts:" "$yml" | sed "s/.*\['//; s/'\].*//" | tr '\n' ' ')
+  assert_eq "xpack.fleet.fleetServerHosts xpack.fleet.outputs |http://host.docker.internal:8222 https://host.docker.internal:9202 " "$keys|$hosts"
+
+it "writes no xpack keys for the es project type (no Fleet there)"
+  worktree="$TEST_DIR/worktree-serverless-es"
+  generate_serverless_kibana_dev_yml "$worktree" 5603 9202 es > /dev/null 2>&1
+  assert_file_not_contains "$worktree/config/kibana.dev.yml" "^xpack\."
 
 it "get_serverless_type is empty for a stateful config"
   worktree="$TEST_DIR/worktree-serverless-2"

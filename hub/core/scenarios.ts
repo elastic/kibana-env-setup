@@ -28,7 +28,7 @@ export const SCENARIOS: Scenario[] = [
       { label: 'Synthetics monitors', path: '/app/synthetics' },
     ],
     fixes: 'Starts this worktree\'s stopped Elastic Agent container again. The agent is back within about a minute.',
-    requires: ['kibana', 'docker', 'stateful'],
+    requires: ['kibana', 'docker'],
     caveats: [],
   },
   {
@@ -53,7 +53,7 @@ export const SCENARIOS: Scenario[] = [
       { label: 'Synthetics monitors', path: '/app/synthetics' },
     ],
     fixes: 'Starts this worktree\'s stopped Fleet Server container again.',
-    requires: ['kibana', 'docker', 'stateful'],
+    requires: ['kibana', 'docker'],
     caveats: [],
   },
   {

@@ -58,7 +58,7 @@ export function headline(status: SyntheticsView): { color: string; text: string 
   if (needsAttention) {
     return { color: 'warning', text: `${total} monitors (${summary(status.counts)}). An agent needs attention.` };
   }
-  return { color: 'success', text: `${total} monitors (${summary(status.counts)}), agents online.` };
+  return { color: 'success', text: `${total} monitors (${summary(status.counts)}), agents online` };
 }
 
 function agentCell(l: LocationInfo, fleetDown: boolean) {
