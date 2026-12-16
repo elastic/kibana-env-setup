@@ -65,7 +65,7 @@ export const SCENARIOS: Scenario[] = [
     breaks:
       'Switches the local control API to failing and saves the sampling config again: the config is stored, but the control API call fails.',
     youWillSee: [
-      'The saved config has policyState "failed" (the Status tab shows it): it is stored but may not be applied.',
+      'The saved config has policyState "failed" (the Status tab shows it): it is stored, but the call that applies it failed, so the change did not take effect.',
       'The Kibana log has a warning "apply failed" with "simulated apply failure".',
     ],
     visibleAfter: 'at once',

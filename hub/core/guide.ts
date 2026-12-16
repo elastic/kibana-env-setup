@@ -235,7 +235,7 @@ export function afterTbsStatus(status: TbsStatus): string[] {
   if (!status.enabled) return ['A config is saved but sampling is off. Run apm-tbs-basic to turn it on again.'];
   if (status.policyState === 'failed') {
     return [
-      'The config is saved, but the control API call failed, so it may not be applied. If you broke it on purpose, fix the "Control API failed" scenario (id control-api-failed): press Fix on the hub page, or ask in chat. Otherwise look for "apply failed" in the Kibana log.',
+      'The config is saved, but the call that applies it failed, so the change did not take effect. If you broke it on purpose, fix the "Control API failed" scenario (id control-api-failed): press Fix on the hub page, or ask in chat. Otherwise look for "apply failed" in the Kibana log.',
     ];
   }
   if (status.policyState === 'pending') {
@@ -270,8 +270,10 @@ export function forScenarioJob(job: Job, scenario: Scenario): string[] {
   if (job.status === 'stopped') return ['The job was stopped before it finished. Run Fix to be sure everything is back to normal.'];
   if (action === 'break') {
     return [
-      `Broken. It shows up in Kibana after ${scenario.visibleAfter}. Then: ${scenario.youWillSee.join(' ')}`,
-      'Open the links to look, and run Fix when you are done.',
+      scenario.visibleAfterMinutes === 0
+        ? `Broken. You can see it at once: ${scenario.youWillSee.join(' ')}`
+        : `Broken. It shows up in Kibana after ${scenario.visibleAfter}. Then: ${scenario.youWillSee.join(' ')}`,
+      'Look at the places above, and run Fix when you are done.',
     ];
   }
   return [`Fixed. ${scenario.fixes}`];
