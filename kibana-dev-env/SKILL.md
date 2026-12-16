@@ -208,7 +208,9 @@ dies with "`xpack.security.uiam.enabled` must be `true`"). Only one serverless s
 a time (fixed container names: `es01…`, `uiam`, `uiam-cosmosdb`). `restart`/`kill`/`switch`
 remove those containers rather than killing the port. `new`/`switch --serverless` and
 `kbn-start.sh` refuse while another session's serverless ES is running (tell the developer
-to kill/restart that session first, or re-run with `SERVERLESS_TAKEOVER=true`, which also stops the old session's Kibana; its tmux session stays open until killed). Not available for `kibana-main`.
+to kill/restart that session first, or re-run with `SERVERLESS_TAKEOVER=true`, which also stops the old session's Kibana; its tmux session stays open until killed).
+Simultaneous serverless starts wait on a lock (`$TMPDIR/kbn-serverless-start.lock`); if one
+reports it's waiting, another serverless start is in progress — not a hang. Not available for `kibana-main`.
 `run-data slo`/`apm` work on serverless (serverless creds, local TLS check skipped); private locations don't.
 Memory is heavy (Docker ES nodes + one optimizer per Kibana): `list` prints a memory summary
 (host processes + serverless containers via `docker stats`) and warns; stop idle sessions, use `restart <s> --no-watch`, and check `docker stats --no-stream`
@@ -259,6 +261,8 @@ run-data apm [scenario]                 # Live APM data via synthtrace (default:
 run-data synthetics                     # Create synthetics private location (Fleet Server + Agent)
 run-data synthetics --space <id>        # Same, in another Kibana space (created if missing; extra agent elastic-agent-<id>-<port>, reuses the Fleet Server)
 run-data synthetics monitors --space <id>  # Create monitors in that space (also: --minimal, --allow-unenrolled)
+                                        # break/fix/heartbeat accept --space too (space created if missing);
+                                        # `fix agent-unenrolled --space` refuses — re-run `run-data synthetics --space <id>`
 run-data synthetics break <scenario>    # Trigger a Synthetics failure scenario
 run-data synthetics fix <scenario>      # Restore from a failure scenario
 run-data synthetics reset               # Wipe all Fleet + Synthetics state (monitors, locations, agents, agent records, policies, .fleet-* indices, API key, orphaned data)

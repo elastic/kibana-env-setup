@@ -183,6 +183,14 @@ it "handles all flags in any order"
   parse_new_args --remote "hotfix/crash" --full
   assert_eq "hotfix/crash:true:true" "$PARSED_BRANCH:$PARSED_FULL:$PARSED_REMOTE"
 
+eval "$(sed -n '/^validate_worktree_name()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
+
+it "validate_worktree_name accepts plain folder names, rejects paths and shell metacharacters"
+  r=""
+  for n in my-feature 9.3 slo_filters; do validate_worktree_name "$n" >/dev/null 2>&1; r+="$?"; done
+  for n in ../../x a/b .. -rf 'x;rm' 'x$(id)' ''; do validate_worktree_name "$n" >/dev/null 2>&1; r+="$?"; done
+  assert_eq "0001111111" "$r"
+
 
 # ══════════════════════════════════════════════════════════
 #  PORT ASSIGNMENT

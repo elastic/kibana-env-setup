@@ -773,8 +773,15 @@ for item in data.get('items', []):
 
         agent-unenrolled)
           echo "🔧  Fix: Agent Unenrolled"
+          # The stock script has no space support: it would enroll the agent in the DEFAULT
+          # space, silently changing the wrong space. Refuse instead (in `fix all` this step
+          # is just skipped with this message).
+          if [[ "$SPACE" != "default" ]]; then
+            echo "   ❌ Not re-enrolling: the stock enrollment script only targets the default space."
+            echo "      For space '$SPACE', re-run the space-aware setup: run-data synthetics --space $SPACE"
+            return 1
+          fi
           echo "   Re-enrolling requires the full synthetics setup..."
-          [[ "$SPACE" != "default" ]] && echo "   ⚠ The stock script has no space support — it enrolls in the default space. Use 'run-data synthetics --space $SPACE' instead."
           node x-pack/scripts/synthetics_private_location.js \
             --elasticsearch-host "${ES_HOST}" \
             --kibana-url "$KIBANA_BASE" \
@@ -823,6 +830,16 @@ for item in data.get('items', []):
     }
 
     # ── Route synthetics subcommands ──────────────────────────
+    # --space: make sure the space exists before ANY space-aware subcommand (break/fix/
+    # heartbeat call /s/<space>/… directly too). `reset` is instance-wide and ignores
+    # --space; unknown subcommands only print usage, so neither creates a space.
+    case "$2" in
+      break|fix|monitors|heartbeat|""|--legacy)
+        if [[ "$SPACE" != "default" && "$3" != "help" ]]; then
+          _synth_ensure_space || exit 1
+        fi
+        ;;
+    esac
     case "$2" in
       break)
         if [[ -z "$3" ]]; then
@@ -1078,7 +1095,7 @@ except: pass
             --minimal|--allow-unenrolled) monitor_flags+=("$mflag") ;;
           esac
         done
-        _synth_ensure_space || return 1
+        # (space already ensured by the router above)
         # generate-monitors.js adds the /s/<space> prefix itself, so it gets the host-only URL
         node "$SCRIPT_DIR/generate-monitors.js" \
           --kibana-url "$KIBANA_BASE" \
@@ -1107,7 +1124,7 @@ except: pass
           echo "❌  --legacy (stock Kibana script) has no space support. Drop --legacy to use --space $SPACE."
           return 1
         fi
-        _synth_ensure_space || return 1
+        # (space already ensured by the router above)
         # ── Pre-flight checks (local AND remote) ─────────────────────────
         # The Kibana script launches Fleet Server in Docker and waits ~120s for it to
         # become healthy. Most failures come from the things checked below.

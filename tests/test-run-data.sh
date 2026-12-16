@@ -192,5 +192,11 @@ it "Fleet Server container gets the host-only Kibana URL"
 it "per-space agent keeps the -<port> suffix so reset/kill clean it up"
   assert_file_contains "$_SELF_DIR/../run-data.sh" 'ag_name="elastic-agent-${SPACE}-${KIBANA_PORT}"'
 
+it "space is ensured for break/fix/heartbeat too, not only monitors/setup"
+  assert_file_contains "$_SELF_DIR/../run-data.sh" 'break|fix|monitors|heartbeat|""|--legacy)'
+
+it "fix agent-unenrolled refuses a non-default space (stock script would enroll in default)"
+  assert_file_contains "$_SELF_DIR/../run-data.sh" "Not re-enrolling: the stock enrollment script only targets the default space"
+
 # ── Print results ─────────────────────────────────────────
 print_summary

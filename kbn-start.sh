@@ -200,6 +200,37 @@ if [[ -n "$SERVERLESS_TYPE" ]]; then
   #  2. Otherwise remove any leftovers (ours, or stopped ones) synchronously BEFORE the
   #     readiness poll starts, so the poll can't see the old cluster, launch Kibana against
   #     it, and then lose it to --kill.
+  # ── Start lock: serialise check → cleanup → container creation across launches ──
+  # The ownership check below only sees a RUNNING es01, so two launches at once could both
+  # pass it before either cluster exists, and the later `--kill` would remove the first.
+  # An atomic `mkdir` lock (macOS has no flock) is held from here until our es01 container
+  # exists (released by the watcher below) or this script exits. A second launch waits,
+  # then sees our es01 and is refused like any other. A lock whose holder died is taken over.
+  SL_LOCK_DIR="${TMPDIR:-/tmp}/kbn-serverless-start.lock"
+  SL_LOCK_WAIT="${SERVERLESS_LOCK_WAIT:-300}"   # seconds; image pulls can make starts slow
+  sl_release_lock() {
+    [[ "$(cat "$SL_LOCK_DIR/pid" 2>/dev/null || true)" == "$$" ]] && rm -rf "$SL_LOCK_DIR"
+    return 0
+  }
+  sl_waited=0
+  until mkdir "$SL_LOCK_DIR" 2>/dev/null; do
+    sl_holder=$(cat "$SL_LOCK_DIR/pid" 2>/dev/null || true)
+    if [[ -n "$sl_holder" ]] && ! kill -0 "$sl_holder" 2>/dev/null; then
+      rm -rf "$SL_LOCK_DIR"; continue                      # stale: holder is gone
+    fi
+    if (( sl_waited == 0 )); then
+      echo "⏳ Another serverless start is in progress (pid ${sl_holder:-?}) — waiting for it..."
+    fi
+    if (( sl_waited >= SL_LOCK_WAIT )); then
+      echo "Error: another serverless start (pid ${sl_holder:-?}) still holds $SL_LOCK_DIR after ${SL_LOCK_WAIT}s." >&2
+      echo "       Only one serverless session can run at a time. If nothing is starting, remove that folder and retry." >&2
+      exit 1
+    fi
+    sleep 2; sl_waited=$((sl_waited + 2))
+  done
+  echo "$$" > "$SL_LOCK_DIR/pid"
+  trap sl_release_lock EXIT
+
   # Owner = es01's http.port (kbn-es sets it from --port; default 9200). Don't use the
   # published ports: es01/es02 also always publish 9300/9202/9302, whatever --port is.
   SL_OWNER_PORT=""
@@ -238,6 +269,19 @@ if [[ -n "$SERVERLESS_TYPE" ]]; then
 
   echo "▶ Serverless (${SERVERLESS_TYPE}) — starting Docker ES... (Kibana will auto-start once ES is ready)"
   echo "  First run pulls the serverless ES image — this can take several minutes."
+  # Release the start lock once OUR es01 exists (owner = our ES port): from then on, other
+  # launches see it and are refused. ($$ in a subshell is still this script's pid.)
+  (
+    for _ in $(seq 1 600); do
+      sl_now=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' es01 2>/dev/null \
+        | sed -n 's/^http\.port=//p' | head -1 || true)
+      if [[ "${sl_now:-}" == "$ES_PORT" || ( -z "${sl_now:-}" && "$ES_PORT" == 9200 && -n "$(docker ps -q --filter "name=^es01$" 2>/dev/null || true)" ) ]]; then
+        break
+      fi
+      sleep 2
+    done
+    sl_release_lock
+  ) &
   (
     for _ in $(seq 1 600); do
       # Serverless ES serves HTTPS with a dev certificate → https + -k

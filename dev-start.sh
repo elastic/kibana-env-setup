@@ -118,10 +118,12 @@ load_feat_state() {
 
 save_feat_state() {
   local branch="$1" dir="$2"
+  # ${(q)…} shell-quotes the values: this file is `source`d later, so a branch name with
+  # e.g. $(…) or ; in it must stay a plain string, never run as code.
   cat > "$STATE_FILE" <<EOF
 # Auto-managed by dev-start.sh — do not edit manually
-FEAT_BRANCH=$branch
-FEAT_DIR=$dir
+FEAT_BRANCH=${(q)branch}
+FEAT_DIR=${(q)dir}
 EOF
   echo "${GREEN}✓${NC} State saved → $STATE_FILE"
 }
@@ -353,6 +355,18 @@ ensure_no_other_serverless_es() {
   echo "  Only one serverless session at a time (fixed Docker container names)."
   echo "  Kill or restart that session without --serverless first, or re-run with ${GREEN}SERVERLESS_TAKEOVER=true${NC}."
   return 1
+}
+
+# Worktree folder names (from --name=<dir> or the branch's last path segment) become a path
+# under WORKTREE_BASE and end up in the sourced state file, so allow only one plain folder
+# name: letters, digits, . _ - ; no "/", no "." or "..", no leading "-".
+validate_worktree_name() {
+  local name="$1" re='^[A-Za-z0-9._-]+$'   # regex in a variable: works in zsh and bash (tests)
+  if [[ -z "$name" || "$name" == "." || "$name" == ".." || "$name" == -* || ! "$name" =~ $re ]]; then
+    echo "${RED}Error:${NC} Invalid worktree folder name '$name'."
+    echo "  Use a single folder name with letters, digits, '.', '_' or '-' (e.g. ${GREEN}--name=my-feature${NC})."
+    return 1
+  fi
 }
 
 # Parse --serverless[=type] → sets SERVERLESS_TYPE ("" = off). Returns 1 on bad type.
@@ -1222,6 +1236,7 @@ cmd_switch() {
 
   local short_name worktree_dir
   short_name="${custom_name:-$(echo "$branch" | sed 's|.*/||')}"   # --name=<dir> overrides the branch-derived folder name
+  validate_worktree_name "$short_name" || exit 1
   worktree_dir="$WORKTREE_BASE/$short_name"
 
   echo ""
@@ -1348,6 +1363,7 @@ cmd_new() {
   local session short_name worktree_dir
   session=$(branch_to_session "$branch")
   short_name="${custom_name:-$(echo "$branch" | sed 's|.*/||')}"   # --name=<dir> overrides the branch-derived folder name
+  validate_worktree_name "$short_name" || exit 1
   worktree_dir="$WORKTREE_BASE/$short_name"
 
   if tmux has-session -t "$session" 2>/dev/null; then
