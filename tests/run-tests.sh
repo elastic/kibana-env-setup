@@ -17,10 +17,10 @@ set -euo pipefail
 
 SELF_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")")" && pwd)"
 
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-BOLD='\033[1m'
-NC='\033[0m'
+RED=$'\033[0;31m'
+GREEN=$'\033[0;32m'
+BOLD=$'\033[1m'
+NC=$'\033[0m'
 
 PATTERN="${1:-}"
 TOTAL_PASSED=0
@@ -52,8 +52,17 @@ for test_file in "$SELF_DIR"/test-*.sh; do
   echo "$output"
 
   # Extract pass/fail counts from the summary line
-  passed=$(echo "$output" | grep "passed:" | tail -1 | sed 's/.*passed: *\([0-9]*\).*/\1/')
-  failed=$(echo "$output" | grep "failed:" | tail -1 | sed 's/.*failed: *\([0-9]*\).*/\1/')
+  # (|| true: with pipefail, a missing summary line would otherwise abort the whole runner)
+  passed=$(echo "$output" | grep "passed:" | tail -1 | sed 's/.*passed: *\([0-9]*\).*/\1/' || true)
+  failed=$(echo "$output" | grep "failed:" | tail -1 | sed 's/.*failed: *\([0-9]*\).*/\1/' || true)
+
+  # No summary line → the suite exited early (e.g. a sourced function called `exit`)
+  if [[ -z "$passed" && -z "$failed" ]]; then
+    echo "  ${RED}✗ suite exited before printing its summary${NC}"
+    FAILED_SUITES+=("$suite_name (crashed)")
+    TOTAL_FAILED=$((TOTAL_FAILED + 1))
+    continue
+  fi
 
   TOTAL_PASSED=$((TOTAL_PASSED + ${passed:-0}))
   TOTAL_FAILED=$((TOTAL_FAILED + ${failed:-0}))

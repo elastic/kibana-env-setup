@@ -64,7 +64,13 @@ cmd_kill() {
 
   if [[ -d "$worktree_dir" ]]; then
     remove_fleet_containers "$worktree_dir"
-    [[ -n "$(get_serverless_type "$worktree_dir")" ]] && remove_serverless_es_containers
+    if [[ -n "$(get_serverless_type "$worktree_dir")" ]]; then
+      local kill_es_port
+      kill_es_port=$(grep -E "^ *- \"?https?://localhost:" "$worktree_dir/config/kibana.dev.yml" 2>/dev/null \
+        | head -1 | sed 's|.*://localhost:||' | tr -d ' "')
+      # No port readable → pass a value that can't match, so a running cluster is kept
+      remove_serverless_es_containers "${kill_es_port:-unknown}"
+    fi
     echo "${BLUE}→${NC} Removing worktree at $worktree_dir..."
     if ! git -C "$KIBANA_MAIN_DIR" worktree remove "$worktree_dir" --force 2>/dev/null; then
       echo "${YELLOW}⚠${NC} git worktree remove failed — force-deleting..."

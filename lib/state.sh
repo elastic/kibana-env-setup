@@ -18,10 +18,12 @@ load_feat_state() {
 
 save_feat_state() {
   local branch="$1" dir="$2"
+  # ${(q)…} shell-quotes the values: this file is `source`d later, so a branch name with
+  # e.g. $(…) or ; in it must stay a plain string, never run as code.
   cat > "$STATE_FILE" <<EOF
 # Auto-managed by dev-start.sh — do not edit manually
-FEAT_BRANCH=$branch
-FEAT_DIR=$dir
+FEAT_BRANCH=${(q)branch}
+FEAT_DIR=${(q)dir}
 EOF
   echo "${GREEN}✓${NC} State saved → $STATE_FILE"
 }

@@ -183,6 +183,29 @@ it "handles all flags in any order"
   parse_new_args --remote "hotfix/crash" --full
   assert_eq "hotfix/crash:true:true" "$PARSED_BRANCH:$PARSED_FULL:$PARSED_REMOTE"
 
+load_fn validate_worktree_name
+
+it "validate_worktree_name accepts plain folder names, rejects paths and shell metacharacters"
+  r=""
+  for n in my-feature 9.3 slo_filters; do validate_worktree_name "$n" >/dev/null 2>&1; r+="$?"; done
+  for n in ../../x a/b .. -rf 'x;rm' 'x$(id)' ''; do validate_worktree_name "$n" >/dev/null 2>&1; r+="$?"; done
+  assert_eq "0001111111" "$r"
+
+load_fn check_reusable_worktree
+
+it "check_reusable_worktree reuses only a worktree on the requested branch"
+  repo="$TEST_DIR/wt-repo"
+  git init -q -b main "$repo" && git -C "$repo" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+  git -C "$repo" branch other
+  git -C "$repo" worktree add -q "$TEST_DIR/wt-other" other 2>/dev/null
+  mkdir -p "$TEST_DIR/wt-plain"
+  r=""
+  check_reusable_worktree "$TEST_DIR/wt-missing" other >/dev/null; r+="$?"
+  check_reusable_worktree "$TEST_DIR/wt-other"   other >/dev/null; r+="$?"
+  check_reusable_worktree "$TEST_DIR/wt-other"   main  >/dev/null; r+="$?"
+  check_reusable_worktree "$TEST_DIR/wt-plain"   main  >/dev/null; r+="$?"
+  assert_eq "0011" "$r"
+
 
 # ══════════════════════════════════════════════════════════
 #  PORT ASSIGNMENT
@@ -195,8 +218,8 @@ MAIN_KIBANA_PORT=5602
 MAIN_ES_PORT=9201
 FEAT_KIBANA_PORT=5601
 FEAT_ES_PORT=9200
-HOTFIX_KIBANA_PORT_START=5603
-HOTFIX_ES_PORT_START=9202
+HOTFIX_KIBANA_PORT_START=5604
+HOTFIX_ES_PORT_START=9203
 
 it "main and feat Kibana ports don't overlap"
   assert_eq "false" "$([ "$MAIN_KIBANA_PORT" = "$FEAT_KIBANA_PORT" ] && echo true || echo false)"

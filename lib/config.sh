@@ -52,5 +52,5 @@ FEAT_ES_PORT="${FEAT_ES_PORT:-9200}"
 FEAT_HOST="${FEAT_HOST:-localhost}"   # set e.g. kibana-feat.local if you add it to /etc/hosts
 
 # Hotfix sessions scan upward from these ports
-HOTFIX_KIBANA_PORT_START="${HOTFIX_KIBANA_PORT_START:-5603}"
-HOTFIX_ES_PORT_START="${HOTFIX_ES_PORT_START:-9202}"
+HOTFIX_KIBANA_PORT_START="${HOTFIX_KIBANA_PORT_START:-5604}"
+HOTFIX_ES_PORT_START="${HOTFIX_ES_PORT_START:-9203}"   # 9202 is skipped: serverless ES (es02) always publishes it

@@ -36,8 +36,11 @@ setup_servers_window() {
   tmux split-window -h -c "$dir" -t "${session}:servers"
   tmux send-keys -t "${session}:servers" "cd $dir" Enter
   tmux select-pane -t "${session}:servers.0"
+  # SERVERLESS_TAKEOVER is passed through: the pane shell doesn't inherit this script's env
+  local takeover_env=""
+  [[ "${SERVERLESS_TAKEOVER:-false}" == true ]] && takeover_env="SERVERLESS_TAKEOVER=true "
   tmux send-keys -t "${session}:servers.0" \
-    "$KBN_START $data_folder --kibana-port $kibana_port --es-port $es_port --host $host" \
+    "${takeover_env}$KBN_START $data_folder --kibana-port $kibana_port --es-port $es_port --host $host" \
     Enter
 }
 

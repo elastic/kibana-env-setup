@@ -27,6 +27,9 @@ START_MAIN=false
 FEAT_KIBANA_PORT=5601; FEAT_ES_PORT=9200; MAIN_KIBANA_PORT=5602; MAIN_ES_PORT=9201
 FEAT_HOST=localhost; MAIN_HOST=localhost
 port_in_use() { return 1; }
+# No real tmux sessions: doctor checks `tmux has-session -t kibana-main`, so a kibana-main
+# running on the developer's machine would otherwise change the result.
+tmux() { [[ "$1" == has-session ]] && return 1; command tmux "$@"; }
 
 load_fn cmd_doctor
 

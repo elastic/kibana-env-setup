@@ -17,6 +17,10 @@ collect_assigned_ports() {
   local reserved=()
   # Main and feat reserved ports
   reserved+=("$MAIN_KIBANA_PORT" "$MAIN_ES_PORT" "$FEAT_KIBANA_PORT" "$FEAT_ES_PORT")
+  # Host ports serverless ES (kbn-es) always publishes, whatever --port is: es01 → 9300,
+  # es02 → 9202 + 9302. An ES session on one of them would stop any serverless cluster
+  # from starting (and a serverless session there would clash with its own es02).
+  reserved+=(9202 9300 9302)
   # Scan all worktree configs
   local yml
   for yml in "$WORKTREE_BASE"/*/config/kibana.dev.yml; do

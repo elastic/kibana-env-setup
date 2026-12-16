@@ -71,6 +71,11 @@ if [[ "$ES_HOST" != *"localhost"* && "$ES_HOST" != *"127.0.0.1"* ]]; then
   IS_REMOTE=true
 fi
 
+# Local serverless ES is HTTPS with a self-signed dev cert → Node scripts (data_forge,
+# synthtrace) must skip TLS verification. Local hosts only; remote clusters keep it on.
+NODE_TLS_ENV=()
+[[ "$ES_HOST" == https://localhost* || "$ES_HOST" == https://127.0.0.1* ]] && NODE_TLS_ENV=(NODE_TLS_REJECT_UNAUTHORIZED=0)
+
 # For data ingestion we default to the "elastic" superuser — service accounts
 # like kibana_system_user can't write data indices. Override via env for
 # clusters whose superuser isn't `elastic`: oblt-cli clusters use `admin`
@@ -159,7 +164,7 @@ case "$1" in
       exit 1
     fi
     echo "📊  SLO data template: $template"
-    node x-pack/scripts/data_forge.js \
+    env "${NODE_TLS_ENV[@]}" node x-pack/scripts/data_forge.js \
       --events-per-cycle "$epc" \
       --lookback now-1d \
       --dataset fake_stack \
@@ -186,13 +191,10 @@ case "$1" in
     enc_pass=$(python3 -c "import sys,urllib.parse as u; print(u.quote(sys.argv[1], safe=''))" "$DATA_PASSWORD")
     es_target="${ES_HOST%%://*}://${enc_user}:${enc_pass}@${ES_HOST#*://}"
     kbn_target="http://${enc_user}:${enc_pass}@localhost:${KIBANA_PORT}"
-    # Local serverless ES is HTTPS with a self-signed dev cert → skip TLS verification (local only)
-    local tls_env=()
-    [[ "$ES_HOST" == https://localhost* || "$ES_HOST" == https://127.0.0.1* ]] && tls_env=(NODE_TLS_REJECT_UNAUTHORIZED=0)
     echo "📈  APM synthtrace scenario: $scenario (live)"
     echo "    --target ${es_target/:${enc_pass}@/:***@}"
     echo "    --kibana ${kbn_target/:${enc_pass}@/:***@}"
-    env "${tls_env[@]}" node scripts/synthtrace "$scenario" --live \
+    env "${NODE_TLS_ENV[@]}" node scripts/synthtrace "$scenario" --live \
       --target="$es_target" \
       --kibana="$kbn_target"
     ;;
@@ -515,6 +517,16 @@ else:
     }
 
     # ── Route synthetics subcommands ──────────────────────────
+    # --space: make sure the space exists before ANY space-aware subcommand (break/fix/
+    # heartbeat call /s/<space>/… directly too). `reset` is instance-wide and ignores
+    # --space; unknown subcommands only print usage, so neither creates a space.
+    case "$2" in
+      break|fix|monitors|heartbeat|""|--legacy)
+        if [[ "$SPACE" != "default" && "$3" != "help" ]]; then
+          _synth_ensure_space || exit 1
+        fi
+        ;;
+    esac
     case "$2" in
       break)
         if [[ -z "$3" ]]; then
@@ -770,7 +782,7 @@ except: pass
             --minimal|--allow-unenrolled) monitor_flags+=("$mflag") ;;
           esac
         done
-        _synth_ensure_space || return 1
+        # (space already ensured by the router above)
         # generate-monitors.js adds the /s/<space> prefix itself, so it gets the host-only URL
         node "$SCRIPT_DIR/generate-monitors.js" \
           --kibana-url "$KIBANA_BASE" \
@@ -807,7 +819,7 @@ except: pass
           echo "❌  --legacy (stock Kibana script) has no space support. Drop --legacy to use --space $SPACE."
           return 1
         fi
-        _synth_ensure_space || return 1
+        # (space already ensured by the router above)
         # ── Pre-flight checks (local AND remote) ─────────────────────────
         # The Kibana script launches Fleet Server in Docker and waits ~120s for it to
         # become healthy. Most failures come from the things checked below.

@@ -26,10 +26,17 @@ cmd_switch() {
     echo "${RED}Error:${NC} Cannot use both --remote and --serverless."
     exit 1
   fi
+  # Before touching anything: kibana-feat's own serverless ES (on FEAT_ES_PORT) is fine to replace
+  if [[ -n "$SERVERLESS_TYPE" ]]; then
+    ensure_no_other_serverless_es "$FEAT_ES_PORT" || exit 1
+  fi
 
   local short_name worktree_dir
   short_name="${custom_name:-$(echo "$branch" | sed 's|.*/||')}"   # --name=<dir> overrides the branch-derived folder name
+  validate_worktree_name "$short_name" || exit 1
   worktree_dir="$WORKTREE_BASE/$short_name"
+  # Before stopping kibana-feat or removing anything: refuse a folder that belongs to another branch
+  check_reusable_worktree "$worktree_dir" "$branch" || exit 1
 
   echo ""
   echo "${BOLD}Switching kibana-feat → $branch${NC}"
@@ -66,7 +73,7 @@ cmd_switch() {
     # Old feat was serverless → its Docker ES containers outlive the tmux session
     # and would clash (fixed container names) with the next serverless start.
     if [[ -n "${FEAT_DIR:-}" && -n "$(get_serverless_type "$FEAT_DIR")" ]]; then
-      remove_serverless_es_containers
+      remove_serverless_es_containers "$FEAT_ES_PORT"
     fi
     if [[ -n "${FEAT_DIR:-}" && "$FEAT_DIR" != "$worktree_dir" && -d "$FEAT_DIR" ]]; then
       remove_fleet_containers "$FEAT_DIR"

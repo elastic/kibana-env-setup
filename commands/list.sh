@@ -106,7 +106,7 @@ cmd_list() {
 # Every Kibana dev instance runs its own server + rspack optimizer watcher, and serverless
 # ES adds Docker nodes — several at once can exhaust RAM (Fleet/ES request timeouts,
 # "system has run out of application memory"). Thresholds: MEM_WARN_GB (default 16) of
-# Kibana/ES processes, or more than MEM_WARN_INSTANCES (default 3) RUNNING Kibana instances
+# Kibana/ES host processes + serverless ES containers (docker stats), or more than MEM_WARN_INSTANCES (default 3) RUNNING Kibana instances
 # (idle tmux sessions cost almost nothing, so they are shown but not counted).
 # Note: `ps` RSS excludes macOS-compressed/swapped memory, so Activity Monitor can show more.
 MEM_WARN_GB="${MEM_WARN_GB:-16}"
@@ -126,16 +126,29 @@ print_memory_summary() {
   echo "${BOLD}Memory (approx):${NC}"
   printf "  %-24s %s GB  (%s Kibana running, %s tmux session(s))\n" "Kibana/ES (resident)" "${node_gb:-0}" "${kibanas:-0}" "$sessions"
 
+  # Serverless ES runs inside Docker's VM, invisible to `ps` above → add the containers'
+  # actual usage from `docker stats` (not the VM limit) so the warning reflects it.
+  local sl_ids sl_gb="0" total_gb
   if command -v docker >/dev/null 2>&1; then
+    sl_ids=$(docker ps -q --filter "name=^es0[0-9]$" --filter "name=^uiam$" --filter "name=^uiam-cosmosdb$" 2>/dev/null)
+    if [[ -n "$sl_ids" ]]; then
+      sl_containers=$(docker ps -q --filter "name=^es0[0-9]$" 2>/dev/null | wc -l | tr -d ' ')
+      # MemUsage looks like "1.43GiB / 7.65GiB" → sum the first value, normalised to GB
+      sl_gb=$(docker stats --no-stream --format '{{.MemUsage}}' ${(f)sl_ids} 2>/dev/null \
+        | awk '{ v = $1; n = v + 0;
+                 if (v ~ /GiB|GB/) s += n; else if (v ~ /MiB|MB/) s += n / 1024; else if (v ~ /KiB|kB/) s += n / 1048576 }
+               END { printf "%.1f", s }')
+      printf "  %-24s %s GB  (%s ES node(s) + UIAM, from docker stats)\n" "Serverless ES (Docker)" "${sl_gb:-0}" "$sl_containers"
+    fi
     docker_bytes=$(docker info --format '{{.MemTotal}}' 2>/dev/null)
     if [[ -n "$docker_bytes" ]]; then
       docker_gb=$(awk -v b="$docker_bytes" 'BEGIN { printf "%.0f", b / 1073741824 }')
-      sl_containers=$(docker ps -q --filter "name=^es0[0-9]$" 2>/dev/null | wc -l | tr -d ' ')
-      printf "  %-24s %s GB  (serverless ES nodes running: %s)\n" "Docker VM limit" "$docker_gb" "$sl_containers"
+      printf "  %-24s %s GB  (cap on the VM, not current usage)\n" "Docker VM limit" "$docker_gb"
     fi
   fi
+  total_gb=$(awk -v a="${node_gb:-0}" -v b="${sl_gb:-0}" 'BEGIN { printf "%.1f", a + b }')
 
-  if awk -v n="${node_gb:-0}" -v t="$MEM_WARN_GB" 'BEGIN { exit !(n > t) }' || [[ "${kibanas:-0}" -gt "$MEM_WARN_INSTANCES" ]]; then
+  if awk -v n="$total_gb" -v t="$MEM_WARN_GB" 'BEGIN { exit !(n > t) }' || [[ "${kibanas:-0}" -gt "$MEM_WARN_INSTANCES" ]]; then
     heavy=true
   fi
   if [[ "$heavy" == true ]]; then

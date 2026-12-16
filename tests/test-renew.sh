@@ -88,12 +88,12 @@ setup_renew_env() {
   rm -f "$REMOTE_ES_CONFIG" "$KIBANA_DEV_CONF"
 
   # Colors (needed by cmd_renew)
-  RED='\033[0;31m'
-  GREEN='\033[0;32m'
-  YELLOW='\033[1;33m'
-  BLUE='\033[0;34m'
-  BOLD='\033[1m'
-  NC='\033[0m'
+  RED=$'\033[0;31m'
+  GREEN=$'\033[0;32m'
+  YELLOW=$'\033[1;33m'
+  BLUE=$'\033[0;34m'
+  BOLD=$'\033[1m'
+  NC=$'\033[0m'
 }
 
 # Extract helper functions and cmd_renew from dev-start.sh

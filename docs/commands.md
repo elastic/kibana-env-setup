@@ -15,6 +15,7 @@
 ./dev-start.sh new <branch> --full --remote  # full session + remote ES
 ./dev-start.sh switch <branch> --serverless  # serverless oblt (Docker ES + serverless Kibana); =security / =es for other project types
 ./dev-start.sh new <branch> --serverless     # temporary serverless session
+./dev-start.sh switch|new <branch> --name=<dir>  # custom worktree folder name (one plain name: letters, digits, . _ -; an existing folder is reused only if it's a worktree on that branch)
 ./dev-start.sh sync                       # regenerate kibana.dev.yml from template (all sessions)
 ./dev-start.sh sync feat                  # regenerate for a specific session
 ./dev-start.sh sync main --remote         # switch kibana-main to remote ES
@@ -60,7 +61,9 @@ Both commands auto-create the branch from `upstream/main` if it doesn't exist lo
 |---|---|---|---|
 | `kibana-feat` | 5601 | 9200 | localhost |
 | `kibana-main` | 5602 | 9201 | localhost |
-| `kibana-<branch>` | 5603+ (auto) | 9202+ (auto) | localhost |
+| `kibana-<branch>` | 5604+ (auto) | 9203+ (auto; 9202 skipped) | localhost |
+
+9202, 9300 and 9302 are never handed out: serverless ES (`kbn-es`) always publishes them, whatever its `--port`, so a session holding one would stop any serverless cluster from starting. For the same reason a stateful ES whose transport port (ES port + 100) would land on one of them uses ES port + 1000 instead (`kibana-feat`: 9300 → 10200).
 
 `./dev-start.sh list` shows current port assignments and warns if any `kibana.dev.yml` has mismatched ports.
 

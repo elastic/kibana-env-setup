@@ -48,6 +48,8 @@ launch_session_servers() {
     kbn_start_cmd="KBN_EXTRA_ARGS=\"${KBN_EXTRA_ARGS} --no-watch\" $kbn_start_cmd"
     echo "${YELLOW}ℹ${NC}  Using --no-watch for this start only (file watcher disabled)"
   fi
+  # SERVERLESS_TAKEOVER is passed through: the pane shell doesn't inherit this script's env
+  [[ "${SERVERLESS_TAKEOVER:-false}" == true ]] && kbn_start_cmd="SERVERLESS_TAKEOVER=true $kbn_start_cmd"
   tmux send-keys -t "${session}:servers.0" "$kbn_start_cmd" Enter
 }
 
@@ -117,7 +119,7 @@ stop_session_servers() {
     echo "${BLUE}→${NC} Stopping serverless ES (Docker)..."
     tmux send-keys -t "${session}:servers.0" C-c
     sleep 5
-    remove_serverless_es_containers
+    remove_serverless_es_containers "$es_port"   # only if this session owns the cluster
   # Kill ES process by port (pane 0) — local only
   elif [[ "$is_remote" != true ]]; then
     echo "${BLUE}→${NC} Stopping ES (port $es_port)..."

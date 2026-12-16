@@ -80,7 +80,7 @@ look these up — the config files have everything.
 ## Important: always use ports from config, not defaults
 
 This setup runs multiple Kibana instances on different ports (feat=5601, main=5602,
-hotfix=5603+). When making Kibana API calls — whether directly or through other
+hotfix=5604+). When making Kibana API calls — whether directly or through other
 skills like `observability-manage-slos` or `kibana-api` — always read the port and
 credentials from `config/kibana.dev.yml` in the current working directory. Never
 fall back to hardcoded defaults like `localhost:5601` or `elastic:changeme`.
@@ -124,7 +124,7 @@ Ports are configurable in `~/.kibana-dev.conf`. The defaults are:
 
 - **kibana-feat**: Kibana 5601, ES 9200 (the "primary" ports — feat is the active dev session)
 - **kibana-main**: Kibana 5602, ES 9201 (secondary, for main branch)
-- **Hotfix sessions**: auto-assigned starting from 5603/9202
+- **Hotfix sessions**: auto-assigned starting from 5604/9203 (9202 is skipped: serverless ES always publishes it)
 
 Always read `~/.kibana-dev.conf` or `config/kibana.dev.yml` for the actual ports
 rather than assuming defaults — the developer may have customized them.
@@ -139,6 +139,7 @@ Run all commands as `./dev-start.sh <command>` from the kibana-env-setup folder 
 | *(no args)* | Start/attach kibana-feat (creates the session if missing; starts ES + Kibana if the session exists but they are stopped) + auto-recover orphaned worktrees. `--with-main` (or `START_MAIN=true` in `~/.kibana-dev.conf`) also starts kibana-main |
 | `switch <branch> [--remote\|--serverless[=oblt\|security\|es]]` | **Destructive** — kills kibana-feat, removes its worktree, creates a new one |
 | `new <branch> [--full] [--remote\|--serverless[=type]]` | **Non-destructive** — creates an additional session alongside existing ones |
+| `switch\|new <branch> --name=<dir>` | Custom worktree folder name (one plain name: letters, digits, `.` `_` `-`). An existing folder is reused only if it's a worktree on that branch; otherwise the command stops before changing anything |
 | `attach <branch>` | Attach to an existing session without starting anything |
 | `kill <branch>` | Kill session + remove worktree, then asks whether to delete its ES data (default yes; `--keep-data` / `--delete-data` skip the question) |
 | `kill-all` | Kill ALL kibana-* sessions |
@@ -209,9 +210,16 @@ health, then starts `yarn serverless-<type>` in pane 1. Serverless Kibana needs 
 IdP, so `--mockIdpPlugin.enabled=false` is dropped from `KBN_EXTRA_ARGS` (otherwise it
 dies with "`xpack.security.uiam.enabled` must be `true`"). Only one serverless session at
 a time (fixed container names: `es01…`, `uiam`, `uiam-cosmosdb`). `restart`/`kill`/`switch`
-remove those containers rather than killing the port. Not available for `kibana-main`.
+remove those containers rather than killing the port. `new`/`switch --serverless` and
+`kbn-start.sh` refuse while another session's serverless ES is running (tell the developer
+to kill/restart that session first, or re-run with `SERVERLESS_TAKEOVER=true`, which also stops the old session's Kibana; its tmux session stays open until killed).
+Simultaneous serverless starts wait on a lock (`$TMPDIR/kbn-serverless-start.lock`); if one
+reports it's waiting, another serverless start is in progress — not a hang. "another kbn-start
+(pid N) is already running serverless ES" means a launch is still active (same session included):
+stop it (Ctrl-C in its ES pane or `restart`) before starting again. Not available for `kibana-main`.
+`run-data slo`/`apm` work on serverless (serverless creds, local TLS check skipped); `run-data synthetics` sets up private locations there with a standalone Fleet Server.
 Memory is heavy (Docker ES nodes + one optimizer per Kibana): `list` prints a memory summary
-and warns; stop idle sessions, use `restart <s> --no-watch`, and check `docker stats --no-stream`
+(host processes + serverless containers via `docker stats`) and warns; stop idle sessions, use `restart <s> --no-watch`, and check `docker stats --no-stream`
 (ES heap is fixed per node; Docker's memory setting is a ceiling that bounds VM growth, ~10-12 GB is enough).
 
 ### Credential renewal flow
@@ -259,6 +267,7 @@ the developer to navigate there manually.
 <env-setup-dir>/scripts/run-data.sh synthetics                     # Create synthetics private location (Fleet Server + Agent)
 <env-setup-dir>/scripts/run-data.sh synthetics --space <id>        # Same, in another Kibana space (created if missing; extra agent elastic-agent-<id>-<port>, reuses the Fleet Server)
 <env-setup-dir>/scripts/run-data.sh synthetics monitors --space <id>  # Create monitors in that space (also: --minimal, --allow-unenrolled)
+                                                                   # break/fix/heartbeat accept --space too (space created if missing)
 <env-setup-dir>/scripts/run-data.sh synthetics break <scenario>    # Trigger a Synthetics failure scenario
 <env-setup-dir>/scripts/run-data.sh synthetics fix <scenario>      # Restore from a failure scenario
 <env-setup-dir>/scripts/run-data.sh synthetics reset               # Wipe all Fleet + Synthetics state (monitors, locations, agents, agent records, policies, .fleet-* indices, API key, orphaned data)

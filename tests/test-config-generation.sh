@@ -14,15 +14,17 @@ source "$_SELF_DIR/test-helpers.sh"
 # ── Setup: source functions from dev-start.sh ─────────────
 # We source just the functions we need, not the whole script
 # (which would trigger the router at the bottom)
-TEMPLATE="$PROJECT_DIR/config/kibana.dev.yml.template"
+# Use the tracked example, not the gitignored local template (it holds secrets and may
+# be missing or customised), so the tests behave the same on every machine and in CI.
+TEMPLATE="$PROJECT_DIR/config/kibana.dev.yml.template.example"
 
 # Colors needed by the functions
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-BLUE='\033[0;34m'
-YELLOW='\033[1;33m'
-BOLD='\033[1m'
-NC='\033[0m'
+RED=$'\033[0;31m'
+GREEN=$'\033[0;32m'
+BLUE=$'\033[0;34m'
+YELLOW=$'\033[1;33m'
+BOLD=$'\033[1m'
+NC=$'\033[0m'
 
 # Extract functions from dev-start.sh
 load_fn generate_kibana_dev_yml
@@ -261,6 +263,16 @@ it "parse_serverless_flag defaults to oblt, accepts =type, rejects unknown"
   b="$SERVERLESS_TYPE"
   parse_serverless_flag "--serverless=bogus" > /dev/null 2>&1; rc=$?
   assert_eq "oblt/es/1" "$a/$b/$rc"
+
+load_fn ensure_no_other_serverless_es
+
+it "ensure_no_other_serverless_es: allows none/own port, refuses another session's ES unless SERVERLESS_TAKEOVER"
+  serverless_es_owner_port() { echo "$MOCK_OWNER"; }   # mock docker
+  MOCK_OWNER="";     ensure_no_other_serverless_es 9200 > /dev/null 2>&1; r1=$?
+  MOCK_OWNER="9200"; ensure_no_other_serverless_es 9200 > /dev/null 2>&1; r2=$?
+  MOCK_OWNER="9200"; ensure_no_other_serverless_es 9202 > /dev/null 2>&1; r3=$?
+  SERVERLESS_TAKEOVER=true ensure_no_other_serverless_es 9200 > /dev/null 2>&1; r4=$?
+  assert_eq "0/0/1/0" "$r1/$r2/$r3/$r4"
 
 
 # ── Print results ─────────────────────────────────────────

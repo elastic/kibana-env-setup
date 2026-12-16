@@ -140,6 +140,36 @@ parse_serverless_flag() {
   esac
 }
 
+# Worktree folder names (from --name=<dir> or the branch's last path segment) become a path
+# under WORKTREE_BASE and end up in the sourced state file, so allow only one plain folder
+# name: letters, digits, . _ - ; no "/", no "." or "..", no leading "-".
+validate_worktree_name() {
+  local name="$1" re='^[A-Za-z0-9._-]+$'   # regex in a variable: works in zsh and bash (tests)
+  if [[ -z "$name" || "$name" == "." || "$name" == ".." || "$name" == -* || ! "$name" =~ $re ]]; then
+    echo "${RED}Error:${NC} Invalid worktree folder name '$name'."
+    echo "  Use a single folder name with letters, digits, '.', '_' or '-' (e.g. ${GREEN}--name=my-feature${NC})."
+    return 1
+  fi
+}
+
+# An existing folder at the target path is only reused if it's a worktree checked out on
+# the requested branch. Otherwise (e.g. --name=<dir> pointing at another branch's worktree,
+# or two branches like alice/fix and bob/fix mapping to the same folder) we'd record it as
+# this branch's worktree and start Kibana on the wrong checkout. Returns 1 with a hint.
+check_reusable_worktree() {
+  local dir="$1" branch="$2" current
+  [[ -e "$dir" ]] || return 0
+  current=$(git -C "$dir" symbolic-ref --short -q HEAD 2>/dev/null)
+  [[ "$current" == "$branch" ]] && return 0
+  if [[ -z "$current" ]]; then
+    echo "${RED}Error:${NC} $dir already exists but isn't a worktree on a branch."
+  else
+    echo "${RED}Error:${NC} $dir is already a worktree for branch '${current}', not '${branch}'."
+  fi
+  echo "  Pick another folder with ${GREEN}--name=<dir>${NC}, or remove that worktree first."
+  return 1
+}
+
 generate_cursor_mcp_json() {
   local dir="$1" kibana_port="$2" host="$3"
   local kibana_url

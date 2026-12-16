@@ -11,12 +11,12 @@ source "$_SELF_DIR/test-helpers.sh"
 
 # ── Setup: extract cmd_clean from dev-start.sh ───────────
 # Colors needed by the function
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-BLUE='\033[0;34m'
-YELLOW='\033[1;33m'
-BOLD='\033[1m'
-NC='\033[0m'
+RED=$'\033[0;31m'
+GREEN=$'\033[0;32m'
+BLUE=$'\033[0;34m'
+YELLOW=$'\033[1;33m'
+BOLD=$'\033[1m'
+NC=$'\033[0m'
 
 # Config overrides — point at temp dirs so tests don't touch real data
 ES_DATA_BASE="$TEST_DIR/es_data"

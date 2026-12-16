@@ -31,12 +31,19 @@ cmd_new() {
   local session short_name worktree_dir
   session=$(branch_to_session "$branch")
   short_name="${custom_name:-$(echo "$branch" | sed 's|.*/||')}"   # --name=<dir> overrides the branch-derived folder name
+  validate_worktree_name "$short_name" || exit 1
   worktree_dir="$WORKTREE_BASE/$short_name"
+  check_reusable_worktree "$worktree_dir" "$branch" || exit 1
 
   if tmux has-session -t "$session" 2>/dev/null; then
     echo "${YELLOW}Session '$session' already exists. Attaching...${NC}"
     tmux_attach "$session"
     exit 0
+  fi
+
+  # A new session gets fresh ports, so ANY running serverless ES belongs to another session
+  if [[ -n "$SERVERLESS_TYPE" ]]; then
+    ensure_no_other_serverless_es "-" || exit 1
   fi
 
   # Auto-create branch from upstream main if it doesn't exist locally or on origin

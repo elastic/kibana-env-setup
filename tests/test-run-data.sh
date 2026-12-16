@@ -187,10 +187,12 @@ it "verifies synthetics agent health after enrollment"
 describe "--space support (regression: Fleet Server must not get a /s/<space> URL, default agent must survive)"
 
 it "Fleet Server container gets the host-only Kibana URL"
-  assert_file_contains "$_SELF_DIR/../scripts/run-data.sh" 'd_kibana="${KIBANA_BASE/localhost/host.docker.internal}"'
+  assert_file_contains_literal "$_SELF_DIR/../scripts/run-data.sh" 'd_kibana="${KIBANA_BASE/localhost/host.docker.internal}"'
 
 it "per-space agent keeps the -<port> suffix so reset/kill clean it up"
-  assert_file_contains "$_SELF_DIR/../scripts/run-data.sh" 'ag_name="elastic-agent-${SPACE}-${KIBANA_PORT}"'
+  assert_file_contains_literal "$_SELF_DIR/../scripts/run-data.sh" 'ag_name="elastic-agent-${SPACE}-${KIBANA_PORT}"'
 
+it "space is ensured for break/fix/heartbeat too, not only monitors/setup"
+  assert_file_contains_literal "$_SELF_DIR/../scripts/run-data.sh" 'break|fix|monitors|heartbeat|""|--legacy)'
 # ── Print results ─────────────────────────────────────────
 print_summary
