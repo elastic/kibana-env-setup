@@ -70,6 +70,11 @@ if [[ "$ES_HOST" != *"localhost"* && "$ES_HOST" != *"127.0.0.1"* ]]; then
   IS_REMOTE=true
 fi
 
+# Local serverless ES is HTTPS with a self-signed dev cert → Node scripts (data_forge,
+# synthtrace) must skip TLS verification. Local hosts only; remote clusters keep it on.
+NODE_TLS_ENV=()
+[[ "$ES_HOST" == https://localhost* || "$ES_HOST" == https://127.0.0.1* ]] && NODE_TLS_ENV=(NODE_TLS_REJECT_UNAUTHORIZED=0)
+
 # For data ingestion we default to the "elastic" superuser — service accounts
 # like kibana_system_user can't write data indices. Override via env for
 # clusters whose superuser isn't `elastic`: oblt-cli clusters use `admin`
@@ -158,7 +163,7 @@ case "$1" in
       exit 1
     fi
     echo "📊  SLO data template: $template"
-    node x-pack/scripts/data_forge.js \
+    env "${NODE_TLS_ENV[@]}" node x-pack/scripts/data_forge.js \
       --events-per-cycle "$epc" \
       --lookback now-1d \
       --dataset fake_stack \
@@ -184,13 +189,10 @@ case "$1" in
     enc_pass=$(python3 -c "import sys,urllib.parse as u; print(u.quote(sys.argv[1], safe=''))" "$DATA_PASSWORD")
     es_target="${ES_HOST%%://*}://${enc_user}:${enc_pass}@${ES_HOST#*://}"
     kbn_target="http://${enc_user}:${enc_pass}@localhost:${KIBANA_PORT}"
-    # Local serverless ES is HTTPS with a self-signed dev cert → skip TLS verification (local only)
-    local tls_env=()
-    [[ "$ES_HOST" == https://localhost* || "$ES_HOST" == https://127.0.0.1* ]] && tls_env=(NODE_TLS_REJECT_UNAUTHORIZED=0)
     echo "📈  APM synthtrace scenario: $scenario (live)"
     echo "    --target ${es_target/:${enc_pass}@/:***@}"
     echo "    --kibana ${kbn_target/:${enc_pass}@/:***@}"
-    env "${tls_env[@]}" node scripts/synthtrace "$scenario" --live \
+    env "${NODE_TLS_ENV[@]}" node scripts/synthtrace "$scenario" --live \
       --target="$es_target" \
       --kibana="$kbn_target"
     ;;

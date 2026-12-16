@@ -87,8 +87,8 @@ FEAT_ES_PORT="${FEAT_ES_PORT:-9200}"
 FEAT_HOST="${FEAT_HOST:-kibana-feat.local}"
 
 # Hotfix sessions scan upward from these ports
-HOTFIX_KIBANA_PORT_START="${HOTFIX_KIBANA_PORT_START:-5603}"
-HOTFIX_ES_PORT_START="${HOTFIX_ES_PORT_START:-9202}"
+HOTFIX_KIBANA_PORT_START="${HOTFIX_KIBANA_PORT_START:-5604}"
+HOTFIX_ES_PORT_START="${HOTFIX_ES_PORT_START:-9203}"   # 9202 is skipped: serverless ES (es02) always publishes it
 
 # ── END CONFIG ────────────────────────────────────────────
 
@@ -139,6 +139,10 @@ collect_assigned_ports() {
   local reserved=()
   # Main and feat reserved ports
   reserved+=("$MAIN_KIBANA_PORT" "$MAIN_ES_PORT" "$FEAT_KIBANA_PORT" "$FEAT_ES_PORT")
+  # Host ports serverless ES (kbn-es) always publishes, whatever --port is: es01 → 9300,
+  # es02 → 9202 + 9302. An ES session on one of them would stop any serverless cluster
+  # from starting (and a serverless session there would clash with its own es02).
+  reserved+=(9202 9300 9302)
   # Scan all worktree configs
   local yml
   for yml in "$WORKTREE_BASE"/*/config/kibana.dev.yml; do
@@ -305,12 +309,50 @@ get_serverless_type() {
 # Serverless ES runs as Docker containers (es01..es03, plus uiam / uiam-cosmosdb helpers
 # seen on recent branches), NOT a process owned by the pane — never `lsof | kill` its
 # port, that would hit Docker's port proxy.
+# $1 (optional) = ES port of the session doing the cleanup. When given, a cluster that is
+# running for ANOTHER session (owner = es01's http.port) is left alone, so killing or
+# restarting a serverless session that never got the cluster can't take it down.
 remove_serverless_es_containers() {
   command -v docker >/dev/null 2>&1 || return 0
+  local es_port="${1:-}" owner
+  if [[ -n "$es_port" ]]; then
+    owner=$(serverless_es_owner_port)
+    if [[ -n "$owner" && "$owner" != "$es_port" ]]; then
+      echo "${YELLOW}⚠${NC} Serverless ES belongs to another session (ES port $owner) — leaving it running."
+      return 0
+    fi
+  fi
   local ids
   ids=$(docker ps -aq --filter "name=^es0[0-9]$" --filter "name=^uiam$" --filter "name=^uiam-cosmosdb$" 2>/dev/null)
   [[ -z "$ids" ]] && return 0
   echo "$ids" | xargs docker rm -f >/dev/null 2>&1 && echo "${GREEN}✓${NC} Removed serverless ES containers"
+}
+
+# ES port of the session that owns the RUNNING serverless cluster (empty = none running).
+# Read from es01's http.port env (kbn-es sets it from --port; default 9200). The published
+# ports can't be used: es01/es02 always also publish 9300/9202/9302, whatever --port is.
+serverless_es_owner_port() {
+  command -v docker >/dev/null 2>&1 || return 0
+  [[ -z "$(docker ps -q --filter "name=^es01$" 2>/dev/null)" ]] && return 0
+  local p
+  p=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' es01 2>/dev/null \
+    | sed -n 's/^http\.port=//p' | head -1)
+  echo "${p:-9200}"
+}
+
+# Refuse to start a serverless session while another session's serverless ES is running:
+# the fixed container names mean `es serverless --kill` would take that session's ES down.
+# $1 = ES port the new session will use. SERVERLESS_TAKEOVER=true skips the check.
+# (kbn-start.sh repeats this check at ES start, which also covers restart/recover.)
+ensure_no_other_serverless_es() {
+  local es_port="$1" owner
+  [[ "${SERVERLESS_TAKEOVER:-false}" == true ]] && return 0
+  owner=$(serverless_es_owner_port)
+  [[ -z "$owner" || "$owner" == "$es_port" ]] && return 0
+  echo "${RED}Error:${NC} serverless ES is already running for another session (ES port $owner)."
+  echo "  Only one serverless session at a time (fixed Docker container names)."
+  echo "  Kill or restart that session without --serverless first, or re-run with ${GREEN}SERVERLESS_TAKEOVER=true${NC}."
+  return 1
 }
 
 # Parse --serverless[=type] → sets SERVERLESS_TYPE ("" = off). Returns 1 on bad type.
@@ -422,8 +464,11 @@ setup_servers_window() {
   tmux split-window -h -c "$dir" -t "${session}:servers"
   tmux send-keys -t "${session}:servers" "cd $dir" Enter
   tmux select-pane -t "${session}:servers.0"
+  # SERVERLESS_TAKEOVER is passed through: the pane shell doesn't inherit this script's env
+  local takeover_env=""
+  [[ "${SERVERLESS_TAKEOVER:-false}" == true ]] && takeover_env="SERVERLESS_TAKEOVER=true "
   tmux send-keys -t "${session}:servers.0" \
-    "$KBN_START $data_folder --kibana-port $kibana_port --es-port $es_port --host $host" \
+    "${takeover_env}$KBN_START $data_folder --kibana-port $kibana_port --es-port $es_port --host $host" \
     Enter
 }
 
@@ -841,7 +886,7 @@ cmd_list() {
 # Every Kibana dev instance runs its own server + rspack optimizer watcher, and serverless
 # ES adds Docker nodes — several at once can exhaust RAM (Fleet/ES request timeouts,
 # "system has run out of application memory"). Thresholds: MEM_WARN_GB (default 16) of
-# Kibana/ES processes, or more than MEM_WARN_INSTANCES (default 3) RUNNING Kibana instances
+# Kibana/ES host processes + serverless ES containers (docker stats), or more than MEM_WARN_INSTANCES (default 3) RUNNING Kibana instances
 # (idle tmux sessions cost almost nothing, so they are shown but not counted).
 # Note: `ps` RSS excludes macOS-compressed/swapped memory, so Activity Monitor can show more.
 MEM_WARN_GB="${MEM_WARN_GB:-16}"
@@ -861,16 +906,29 @@ print_memory_summary() {
   echo "${BOLD}Memory (approx):${NC}"
   printf "  %-24s %s GB  (%s Kibana running, %s tmux session(s))\n" "Kibana/ES (resident)" "${node_gb:-0}" "${kibanas:-0}" "$sessions"
 
+  # Serverless ES runs inside Docker's VM, invisible to `ps` above → add the containers'
+  # actual usage from `docker stats` (not the VM limit) so the warning reflects it.
+  local sl_ids sl_gb="0" total_gb
   if command -v docker >/dev/null 2>&1; then
+    sl_ids=$(docker ps -q --filter "name=^es0[0-9]$" --filter "name=^uiam$" --filter "name=^uiam-cosmosdb$" 2>/dev/null)
+    if [[ -n "$sl_ids" ]]; then
+      sl_containers=$(docker ps -q --filter "name=^es0[0-9]$" 2>/dev/null | wc -l | tr -d ' ')
+      # MemUsage looks like "1.43GiB / 7.65GiB" → sum the first value, normalised to GB
+      sl_gb=$(docker stats --no-stream --format '{{.MemUsage}}' ${(f)sl_ids} 2>/dev/null \
+        | awk '{ v = $1; n = v + 0;
+                 if (v ~ /GiB|GB/) s += n; else if (v ~ /MiB|MB/) s += n / 1024; else if (v ~ /KiB|kB/) s += n / 1048576 }
+               END { printf "%.1f", s }')
+      printf "  %-24s %s GB  (%s ES node(s) + UIAM, from docker stats)\n" "Serverless ES (Docker)" "${sl_gb:-0}" "$sl_containers"
+    fi
     docker_bytes=$(docker info --format '{{.MemTotal}}' 2>/dev/null)
     if [[ -n "$docker_bytes" ]]; then
       docker_gb=$(awk -v b="$docker_bytes" 'BEGIN { printf "%.0f", b / 1073741824 }')
-      sl_containers=$(docker ps -q --filter "name=^es0[0-9]$" 2>/dev/null | wc -l | tr -d ' ')
-      printf "  %-24s %s GB  (serverless ES nodes running: %s)\n" "Docker VM limit" "$docker_gb" "$sl_containers"
+      printf "  %-24s %s GB  (cap on the VM, not current usage)\n" "Docker VM limit" "$docker_gb"
     fi
   fi
+  total_gb=$(awk -v a="${node_gb:-0}" -v b="${sl_gb:-0}" 'BEGIN { printf "%.1f", a + b }')
 
-  if awk -v n="${node_gb:-0}" -v t="$MEM_WARN_GB" 'BEGIN { exit !(n > t) }' || [[ "${kibanas:-0}" -gt "$MEM_WARN_INSTANCES" ]]; then
+  if awk -v n="$total_gb" -v t="$MEM_WARN_GB" 'BEGIN { exit !(n > t) }' || [[ "${kibanas:-0}" -gt "$MEM_WARN_INSTANCES" ]]; then
     heavy=true
   fi
   if [[ "$heavy" == true ]]; then
@@ -1157,6 +1215,10 @@ cmd_switch() {
     echo "${RED}Error:${NC} Cannot use both --remote and --serverless."
     exit 1
   fi
+  # Before touching anything: kibana-feat's own serverless ES (on FEAT_ES_PORT) is fine to replace
+  if [[ -n "$SERVERLESS_TYPE" ]]; then
+    ensure_no_other_serverless_es "$FEAT_ES_PORT" || exit 1
+  fi
 
   local short_name worktree_dir
   short_name="${custom_name:-$(echo "$branch" | sed 's|.*/||')}"   # --name=<dir> overrides the branch-derived folder name
@@ -1197,7 +1259,7 @@ cmd_switch() {
     # Old feat was serverless → its Docker ES containers outlive the tmux session
     # and would clash (fixed container names) with the next serverless start.
     if [[ -n "${FEAT_DIR:-}" && -n "$(get_serverless_type "$FEAT_DIR")" ]]; then
-      remove_serverless_es_containers
+      remove_serverless_es_containers "$FEAT_ES_PORT"
     fi
     if [[ -n "${FEAT_DIR:-}" && "$FEAT_DIR" != "$worktree_dir" && -d "$FEAT_DIR" ]]; then
       remove_fleet_containers "$FEAT_DIR"
@@ -1292,6 +1354,11 @@ cmd_new() {
     echo "${YELLOW}Session '$session' already exists. Attaching...${NC}"
     tmux_attach "$session"
     exit 0
+  fi
+
+  # A new session gets fresh ports, so ANY running serverless ES belongs to another session
+  if [[ -n "$SERVERLESS_TYPE" ]]; then
+    ensure_no_other_serverless_es "-" || exit 1
   fi
 
   # Auto-create branch from upstream main if it doesn't exist locally or on origin
@@ -1454,7 +1521,13 @@ cmd_kill() {
 
   if [[ -d "$worktree_dir" ]]; then
     remove_fleet_containers "$worktree_dir"
-    [[ -n "$(get_serverless_type "$worktree_dir")" ]] && remove_serverless_es_containers
+    if [[ -n "$(get_serverless_type "$worktree_dir")" ]]; then
+      local kill_es_port
+      kill_es_port=$(grep -E "^ *- \"?https?://localhost:" "$worktree_dir/config/kibana.dev.yml" 2>/dev/null \
+        | head -1 | sed 's|.*://localhost:||' | tr -d ' "')
+      # No port readable → pass a value that can't match, so a running cluster is kept
+      remove_serverless_es_containers "${kill_es_port:-unknown}"
+    fi
     echo "${BLUE}→${NC} Removing worktree at $worktree_dir..."
     if ! git -C "$KIBANA_MAIN_DIR" worktree remove "$worktree_dir" --force 2>/dev/null; then
       echo "${YELLOW}⚠${NC} git worktree remove failed — force-deleting..."
@@ -1825,7 +1898,7 @@ cmd_restart() {
     echo "${BLUE}→${NC} Stopping serverless ES (Docker)..."
     tmux send-keys -t "${session}:servers.0" C-c
     sleep 5
-    remove_serverless_es_containers
+    remove_serverless_es_containers "$es_port"
   # Kill ES process by port (pane 0) — local only
   elif [[ "$is_remote" != true ]]; then
     echo "${BLUE}→${NC} Stopping ES (port $es_port)..."
@@ -1858,6 +1931,7 @@ cmd_restart() {
     kbn_start_cmd="KBN_EXTRA_ARGS=\"${KBN_EXTRA_ARGS} --no-watch\" $kbn_start_cmd"
     echo "${YELLOW}ℹ${NC}  Using --no-watch for this restart only (file watcher disabled)"
   fi
+  [[ "${SERVERLESS_TAKEOVER:-false}" == true ]] && kbn_start_cmd="SERVERLESS_TAKEOVER=true $kbn_start_cmd"
   tmux send-keys -t "${session}:servers.0" \
     "$kbn_start_cmd" \
     Enter

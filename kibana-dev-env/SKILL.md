@@ -80,7 +80,7 @@ look these up — the config files have everything.
 ## Important: always use ports from config, not defaults
 
 This setup runs multiple Kibana instances on different ports (feat=5601, main=5602,
-hotfix=5603+). When making Kibana API calls — whether directly or through other
+hotfix=5604+). When making Kibana API calls — whether directly or through other
 skills like `observability-manage-slos` or `kibana-api` — always read the port and
 credentials from `config/kibana.dev.yml` in the current working directory. Never
 fall back to hardcoded defaults like `localhost:5601` or `elastic:changeme`.
@@ -123,7 +123,7 @@ Ports are configurable in `~/.kibana-dev.conf`. The defaults are:
 
 - **kibana-feat**: Kibana 5601, ES 9200 (the "primary" ports — feat is the active dev session)
 - **kibana-main**: Kibana 5602, ES 9201 (secondary, for main branch)
-- **Hotfix sessions**: auto-assigned starting from 5603/9202
+- **Hotfix sessions**: auto-assigned starting from 5604/9203 (9202 is skipped: serverless ES always publishes it)
 
 Always read `~/.kibana-dev.conf` or `config/kibana.dev.yml` for the actual ports
 rather than assuming defaults — the developer may have customized them.
@@ -206,9 +206,12 @@ health, then starts `yarn serverless-<type>` in pane 1. Serverless Kibana needs 
 IdP, so `--mockIdpPlugin.enabled=false` is dropped from `KBN_EXTRA_ARGS` (otherwise it
 dies with "`xpack.security.uiam.enabled` must be `true`"). Only one serverless session at
 a time (fixed container names: `es01…`, `uiam`, `uiam-cosmosdb`). `restart`/`kill`/`switch`
-remove those containers rather than killing the port. Not available for `kibana-main`.
+remove those containers rather than killing the port. `new`/`switch --serverless` and
+`kbn-start.sh` refuse while another session's serverless ES is running (tell the developer
+to kill/restart that session first, or re-run with `SERVERLESS_TAKEOVER=true`). Not available for `kibana-main`.
+`run-data slo`/`apm` work on serverless (serverless creds, local TLS check skipped); private locations don't.
 Memory is heavy (Docker ES nodes + one optimizer per Kibana): `list` prints a memory summary
-and warns; stop idle sessions, use `restart <s> --no-watch`, and check `docker stats --no-stream`
+(host processes + serverless containers via `docker stats`) and warns; stop idle sessions, use `restart <s> --no-watch`, and check `docker stats --no-stream`
 (ES heap is fixed per node; Docker's memory setting is a ceiling that bounds VM growth, ~10-12 GB is enough).
 
 ### Credential renewal flow

@@ -79,6 +79,12 @@ ES_DATA_PATH="$ES_DATA_BASE/$ES_DATA_FOLDER"
 KBN_COOKIE_ARG="--xpack.security.cookieName=sid-${KIBANA_PORT}"
 LOGFILE="/tmp/es-${ES_DATA_FOLDER}.log"
 ES_TRANSPORT_PORT=$((ES_PORT + 100))
+# Serverless ES (kbn-es) always publishes 9202, 9300 and 9302 on the host. A stateful ES
+# holding one of them as its transport port (e.g. kibana-feat: 9200 → 9300) would stop any
+# serverless cluster from starting, so move transport out of the way in that case.
+case "$ES_TRANSPORT_PORT" in
+  9202|9300|9302) ES_TRANSPORT_PORT=$((ES_PORT + 1000)) ;;
+esac
 # ── END ARGUMENT PARSING ──────────────────────────────────
 
 
@@ -186,6 +192,36 @@ if [[ -n "$SERVERLESS_TYPE" ]]; then
     echo "⚠  Dropping --mockIdpPlugin.enabled=false from KBN_EXTRA_ARGS (serverless requires the mock IdP)."
     KBN_EXTRA_ARGS="${KBN_EXTRA_ARGS//--mockIdpPlugin.enabled=false/}"
   fi
+  # ── One serverless ES at a time + no stale cluster for the readiness poll ──
+  # Serverless ES uses fixed container names (es01…, uiam, uiam-cosmosdb), and
+  # `es serverless --kill` removes them unconditionally. So:
+  #  1. If serverless ES nodes are running on ANOTHER port, they belong to another
+  #     session → refuse instead of taking its ES down (SERVERLESS_TAKEOVER=true overrides).
+  #  2. Otherwise remove any leftovers (ours, or stopped ones) synchronously BEFORE the
+  #     readiness poll starts, so the poll can't see the old cluster, launch Kibana against
+  #     it, and then lose it to --kill.
+  # Owner = es01's http.port (kbn-es sets it from --port; default 9200). Don't use the
+  # published ports: es01/es02 also always publish 9300/9202/9302, whatever --port is.
+  SL_OWNER_PORT=""
+  if [[ -n "$(docker ps -q --filter "name=^es01$" 2>/dev/null || true)" ]]; then
+    SL_OWNER_PORT=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' es01 2>/dev/null \
+      | sed -n 's/^http\.port=//p' | head -1 || true)
+    SL_OWNER_PORT="${SL_OWNER_PORT:-9200}"
+  fi
+  if [[ -n "$SL_OWNER_PORT" && "$SL_OWNER_PORT" != "$ES_PORT" && "${SERVERLESS_TAKEOVER:-false}" != true ]]; then
+    echo "Error: serverless ES is already running for another session (ES port ${SL_OWNER_PORT})." >&2
+    echo "       Only one serverless session can run at a time (fixed Docker container names)." >&2
+    echo "       Stop it first (dev-start.sh kill/restart that session), or re-run with" >&2
+    echo "       SERVERLESS_TAKEOVER=true to stop it and start this one." >&2
+    exit 1
+  fi
+  SL_LEFTOVERS=$(docker ps -aq --filter "name=^es0[0-9]$" --filter "name=^uiam$" --filter "name=^uiam-cosmosdb$" 2>/dev/null || true)
+  if [[ -n "$SL_LEFTOVERS" ]]; then
+    echo "⚠  Removing leftover serverless ES containers before start..."
+    # shellcheck disable=SC2086
+    docker rm -f $SL_LEFTOVERS >/dev/null 2>&1 || true
+  fi
+
   echo "▶ Serverless (${SERVERLESS_TYPE}) — starting Docker ES... (Kibana will auto-start once ES is ready)"
   echo "  First run pulls the serverless ES image — this can take several minutes."
   (
@@ -228,9 +264,8 @@ if [[ -n "$SERVERLESS_TYPE" ]]; then
   [[ -n "$SL_UIAM_EXP" ]] && SL_UIAM_ARGS=(--uiam-ephemeral-token-expiration="$SL_UIAM_EXP")
 
   # --kill: `es serverless` refuses to start while containers from an earlier run exist.
-  # Only one serverless ES can run at a time anyway (fixed container names), so any
-  # leftover/other serverless ES is stopped on startup.
-  echo "⚠  Starting with --kill: any running serverless ES containers will be stopped."
+  # Leftovers were already removed above (and another session's ES was refused), so this
+  # is only a safety net for containers that appeared in between.
   ${PM} es serverless \
     --kill \
     --projectType "${SL_ES_PROJECT_TYPE}" \
