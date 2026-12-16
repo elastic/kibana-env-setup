@@ -33,6 +33,9 @@ OBLT_CLUSTER_CREATE_CMD="${OBLT_CLUSTER_CREATE_CMD:-oblt-cli cluster create ccs 
 CONFIG_DIR="$DEV_START_DIR/config"
 [[ -d "$CONFIG_DIR" ]] || CONFIG_DIR="$DEV_START_DIR"
 TEMPLATE="$CONFIG_DIR/kibana.dev.yml.template"
+# Installs from before the config/ folder keep their local template in the repo root (untracked, so a pull
+# cannot move it). Use it until it is moved.
+[[ -f "$TEMPLATE" || ! -f "$DEV_START_DIR/kibana.dev.yml.template" ]] || TEMPLATE="$DEV_START_DIR/kibana.dev.yml.template"
 REMOTE_ES_EXAMPLE="$CONFIG_DIR/kibana-remote-es.yml.example"
 CONF_EXAMPLE="$CONFIG_DIR/kibana-dev.conf.example"
 RUN_CHECKS="$SCRIPTS_DIR/run-checks.sh"

@@ -107,6 +107,12 @@ EOF
   mkdir -p "$input_esdata" 2>/dev/null && \
     echo "${GREEN}✓${NC} ES data directory ready: $input_esdata" || true
 
+  # A fresh clone only has the .example template. Create the local one from it, never over an existing one.
+  if [[ ! -f "$TEMPLATE" && -f "$TEMPLATE.example" ]]; then
+    cp "$TEMPLATE.example" "$TEMPLATE" && \
+      echo "${GREEN}✓${NC} Created $TEMPLATE from the example (edit it to add your credentials and settings)"
+  fi
+
   # The scripts find each other in this folder, so nothing is installed or linked.
   local script_dir="$DEV_START_DIR"
   local start_cmd="$script_dir/dev-start.sh"

@@ -109,7 +109,13 @@ cmd_restart() {
       ;;
     *)
       host="localhost"
-      data_folder=$(echo "$target" | sed 's|.*/||')
+      # A worktree folder given by path keeps its own name (dots and --name folders included); the
+      # session name has lost them.
+      if [[ -n "$given_dir" ]]; then
+        data_folder=$(basename "$given_dir")
+      else
+        data_folder=$(echo "$target" | sed 's|.*/||')
+      fi
       ;;
   esac
 

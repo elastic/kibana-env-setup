@@ -53,7 +53,7 @@ git remote add upstream https://github.com/elastic/kibana-env-setup.git
 ./dev-start.sh setup
 ```
 
-The wizard asks for your Kibana repo path, worktrees folder and ports (press Enter to accept the defaults) and writes `~/.kibana-dev.conf`. Run `setup` again any time to change the answers; `config/kibana-dev.conf.example` lists every setting.
+The wizard asks for your Kibana repo path, worktrees folder and ports (press Enter to accept the defaults) and writes `~/.kibana-dev.conf`. On a fresh clone it also creates your local `config/kibana.dev.yml.template` from the example. Run `setup` again any time to change the answers; `config/kibana-dev.conf.example` lists every setting.
 
 Commands below are run from `<env-setup-dir>`. To run them from any folder, add an alias:
 

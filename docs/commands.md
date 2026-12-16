@@ -89,7 +89,7 @@ The `checks` window uses `run-checks.sh` — a helper script that scopes lint, t
 
 ## Kibana config template
 
-`config/kibana.dev.yml.template` lives in this repo and is picked up automatically — no copying needed. When a session is created, the script generates a `config/kibana.dev.yml` in each worktree by replacing the `__KIBANA_PORT__` and `__ES_PORT__` placeholders with the correct values.
+`config/kibana.dev.yml.template` is your local, untracked template. `./dev-start.sh setup` creates it from `config/kibana.dev.yml.template.example` when it is missing (it never overwrites an existing one), and it is picked up automatically after that. An older install that still has the template in the repo root keeps working until you move it into `config/`. When a session is created, the script generates a `config/kibana.dev.yml` in each worktree by replacing the `__KIBANA_PORT__` and `__ES_PORT__` placeholders with the correct values.
 
 To customise defaults (credentials, Fleet config, remote ES, etc.), edit `config/kibana.dev.yml.template` in the repo directly.
 
