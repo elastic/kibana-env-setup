@@ -215,6 +215,20 @@ if [[ -n "$SERVERLESS_TYPE" ]]; then
     echo "       SERVERLESS_TAKEOVER=true to stop it and start this one." >&2
     exit 1
   fi
+  # Takeover: the old owner's Kibana would keep running against an ES that's about to
+  # disappear (status shows it as "starting" forever). Find it by the ES URL that
+  # kbn-start.sh passed it, and stop it the same way `restart` does (by Kibana port).
+  if [[ -n "$SL_OWNER_PORT" && "$SL_OWNER_PORT" != "$ES_PORT" ]]; then
+    SL_OLD_KBN_PORT=$(ps -axo command= 2>/dev/null \
+      | grep -- "--elasticsearch.hosts=https://localhost:${SL_OWNER_PORT}" | grep -v grep \
+      | grep -o -- '--port=[0-9]*' | head -1 | cut -d= -f2 || true)
+    echo "⚠  SERVERLESS_TAKEOVER: stopping the serverless cluster of the session on ES port ${SL_OWNER_PORT}."
+    if [[ -n "$SL_OLD_KBN_PORT" && "$SL_OLD_KBN_PORT" != "$KIBANA_PORT" ]]; then
+      echo "   Also stopping its Kibana on :${SL_OLD_KBN_PORT} (it can't work without that ES)."
+      lsof -ti ":${SL_OLD_KBN_PORT}" 2>/dev/null | xargs kill 2>/dev/null || true
+    fi
+    echo "   That tmux session stays open — kill it with dev-start.sh kill <branch> when done."
+  fi
   SL_LEFTOVERS=$(docker ps -aq --filter "name=^es0[0-9]$" --filter "name=^uiam$" --filter "name=^uiam-cosmosdb$" 2>/dev/null || true)
   if [[ -n "$SL_LEFTOVERS" ]]; then
     echo "⚠  Removing leftover serverless ES containers before start..."

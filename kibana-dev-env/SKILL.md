@@ -208,7 +208,7 @@ dies with "`xpack.security.uiam.enabled` must be `true`"). Only one serverless s
 a time (fixed container names: `es01…`, `uiam`, `uiam-cosmosdb`). `restart`/`kill`/`switch`
 remove those containers rather than killing the port. `new`/`switch --serverless` and
 `kbn-start.sh` refuse while another session's serverless ES is running (tell the developer
-to kill/restart that session first, or re-run with `SERVERLESS_TAKEOVER=true`). Not available for `kibana-main`.
+to kill/restart that session first, or re-run with `SERVERLESS_TAKEOVER=true`, which also stops the old session's Kibana; its tmux session stays open until killed). Not available for `kibana-main`.
 `run-data slo`/`apm` work on serverless (serverless creds, local TLS check skipped); private locations don't.
 Memory is heavy (Docker ES nodes + one optimizer per Kibana): `list` prints a memory summary
 (host processes + serverless containers via `docker stats`) and warns; stop idle sessions, use `restart <s> --no-watch`, and check `docker stats --no-stream`
