@@ -123,6 +123,22 @@ xpack.fleet.outputs:
         verification_mode: none
 EOF
   fi
+  # LLM connector for Agent Builder: copy the xpack.actions.preconfigured block from the
+  # local template, if it has one. Serverless recreates its state on every start, so a
+  # connector added in the UI is gone after a restart; a preconfigured one is not. The
+  # block holds the API key, so it is never printed.
+  local llm_block=""
+  if [[ -f "$TEMPLATE" ]]; then
+    llm_block=$(awk '/^xpack\.actions\.preconfigured:/ {f=1; print; next} f && /^[^ ]/ {exit} f {print}' "$TEMPLATE")
+  fi
+  if [[ -n "$llm_block" ]]; then
+    {
+      echo ""
+      echo "# LLM connector for Agent Builder, copied from config/kibana.dev.yml.template"
+      echo "$llm_block"
+    } >> "$dir/config/kibana.dev.yml"
+    echo "${GREEN}✓${NC} LLM connector copied from the template"
+  fi
   echo "${GREEN}✓${NC} config/kibana.dev.yml  → Kibana :$kibana_port  ES :$es_port  (serverless ${BLUE}$type${NC})"
 }
 

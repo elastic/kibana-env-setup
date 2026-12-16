@@ -251,6 +251,26 @@ it "writes no xpack keys for the es project type (no Fleet there)"
   generate_serverless_kibana_dev_yml "$worktree" 5603 9202 es > /dev/null 2>&1
   assert_file_not_contains "$worktree/config/kibana.dev.yml" "^xpack\."
 
+it "copies the xpack.actions.preconfigured block from the template, only that block"
+  fake_template="$TEST_DIR/template-with-llm.yml"
+  printf '%s\n' 'server:' '  port: __KIBANA_PORT__' '' 'xpack.actions.preconfigured:' '  fake-llm:' '    actionTypeId: .gen-ai' '    secrets:' '      apiKey: FAKE-KEY' '' '# next section' 'xpack.fleet.packages:' '  - name: fleet_server' > "$fake_template"
+  worktree="$TEST_DIR/worktree-serverless-llm"
+  saved_template="$TEMPLATE"; TEMPLATE="$fake_template"
+  generate_serverless_kibana_dev_yml "$worktree" 5603 9202 es > "$TEST_DIR/llm-output.txt" 2>&1
+  TEMPLATE="$saved_template"
+  yml="$worktree/config/kibana.dev.yml"
+  have_block=$(grep -c "fake-llm:" "$yml")
+  other_keys=$(grep -c "xpack.fleet.packages\|next section" "$yml")
+  assert_eq "1/0" "$have_block/$other_keys"
+
+it "never prints the API key while copying the block"
+  assert_file_not_contains "$TEST_DIR/llm-output.txt" "FAKE-KEY"
+
+it "writes no LLM block when the template has none"
+  worktree="$TEST_DIR/worktree-serverless-nollm"
+  generate_serverless_kibana_dev_yml "$worktree" 5603 9202 es > /dev/null 2>&1
+  assert_file_not_contains "$worktree/config/kibana.dev.yml" "xpack.actions"
+
 it "get_serverless_type is empty for a stateful config"
   worktree="$TEST_DIR/worktree-serverless-2"
   generate_kibana_dev_yml "$worktree" 5601 9200 > /dev/null 2>&1
