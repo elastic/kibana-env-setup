@@ -229,7 +229,36 @@ if [[ -n "$SERVERLESS_TYPE" ]]; then
     sleep 2; sl_waited=$((sl_waited + 2))
   done
   echo "$$" > "$SL_LOCK_DIR/pid"
-  trap sl_release_lock EXIT
+
+  # ── Owner token: which kbn-start is running serverless ES right now ──
+  # The lock above only lasts until es01 exists, and the es01 check below can't tell
+  # "a cluster this session left behind" from "this session's start that is still
+  # running" (same ES port). So the running launch records "<pid> <es-port>" for its
+  # whole lifetime. Another live pid → another launch is active (same or other session)
+  # → refuse. `restart` stops the old kbn-start (Ctrl-C) first, and a dead pid is ignored,
+  # so intentional restarts still work. SERVERLESS_TAKEOVER=true overrides.
+  SL_OWNER_FILE="${TMPDIR:-/tmp}/kbn-serverless-owner"
+  sl_tok_pid="" sl_tok_port=""
+  [[ -f "$SL_OWNER_FILE" ]] && { read -r sl_tok_pid sl_tok_port < "$SL_OWNER_FILE" || true; }
+  if [[ -n "${sl_tok_pid:-}" && "$sl_tok_pid" != "$$" ]] && kill -0 "$sl_tok_pid" 2>/dev/null \
+     && [[ "${SERVERLESS_TAKEOVER:-false}" != true ]]; then
+    echo "Error: another kbn-start (pid ${sl_tok_pid}) is already running serverless ES for ES port ${sl_tok_port:-?}." >&2
+    if [[ "${sl_tok_port:-}" == "$ES_PORT" ]]; then
+      echo "       That's this session — stop it first (Ctrl-C in its ES pane, or dev-start.sh restart)." >&2
+    else
+      echo "       Stop that session first, or re-run with SERVERLESS_TAKEOVER=true." >&2
+    fi
+    sl_release_lock
+    exit 1
+  fi
+  echo "$$ $ES_PORT" > "$SL_OWNER_FILE"
+  sl_on_exit() {
+    sl_release_lock
+    # Only clear the token if it's still ours (a takeover may have replaced it)
+    [[ "$(cut -d' ' -f1 "$SL_OWNER_FILE" 2>/dev/null || true)" == "$$" ]] && rm -f "$SL_OWNER_FILE"
+    return 0
+  }
+  trap sl_on_exit EXIT
 
   # Owner = es01's http.port (kbn-es sets it from --port; default 9200). Don't use the
   # published ports: es01/es02 also always publish 9300/9202/9302, whatever --port is.

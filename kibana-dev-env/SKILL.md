@@ -138,6 +138,7 @@ Run all commands as `~/dev-start.sh <command>`:
 | *(no args)* | Start/attach all sessions + auto-recover orphaned worktrees |
 | `switch <branch> [--remote\|--serverless[=oblt\|security\|es]]` | **Destructive** — kills kibana-feat, removes its worktree, creates a new one |
 | `new <branch> [--full] [--remote\|--serverless[=type]]` | **Non-destructive** — creates an additional session alongside existing ones |
+| `switch\|new <branch> --name=<dir>` | Custom worktree folder name (one plain name: letters, digits, `.` `_` `-`). An existing folder is reused only if it's a worktree on that branch; otherwise the command stops before changing anything |
 | `attach <branch>` | Attach to an existing session |
 | `kill <branch>` | Kill session + remove worktree |
 | `kill-all` | Kill ALL kibana-* sessions |
@@ -210,7 +211,9 @@ remove those containers rather than killing the port. `new`/`switch --serverless
 `kbn-start.sh` refuse while another session's serverless ES is running (tell the developer
 to kill/restart that session first, or re-run with `SERVERLESS_TAKEOVER=true`, which also stops the old session's Kibana; its tmux session stays open until killed).
 Simultaneous serverless starts wait on a lock (`$TMPDIR/kbn-serverless-start.lock`); if one
-reports it's waiting, another serverless start is in progress — not a hang. Not available for `kibana-main`.
+reports it's waiting, another serverless start is in progress — not a hang. "another kbn-start
+(pid N) is already running serverless ES" means a launch is still active (same session included):
+stop it (Ctrl-C in its ES pane or `restart`) before starting again. Not available for `kibana-main`.
 `run-data slo`/`apm` work on serverless (serverless creds, local TLS check skipped); private locations don't.
 Memory is heavy (Docker ES nodes + one optimizer per Kibana): `list` prints a memory summary
 (host processes + serverless containers via `docker stats`) and warns; stop idle sessions, use `restart <s> --no-watch`, and check `docker stats --no-stream`

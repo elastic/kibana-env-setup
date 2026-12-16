@@ -369,6 +369,24 @@ validate_worktree_name() {
   fi
 }
 
+# An existing folder at the target path is only reused if it's a worktree checked out on
+# the requested branch. Otherwise (e.g. --name=<dir> pointing at another branch's worktree,
+# or two branches like alice/fix and bob/fix mapping to the same folder) we'd record it as
+# this branch's worktree and start Kibana on the wrong checkout. Returns 1 with a hint.
+check_reusable_worktree() {
+  local dir="$1" branch="$2" current
+  [[ -e "$dir" ]] || return 0
+  current=$(git -C "$dir" symbolic-ref --short -q HEAD 2>/dev/null)
+  [[ "$current" == "$branch" ]] && return 0
+  if [[ -z "$current" ]]; then
+    echo "${RED}Error:${NC} $dir already exists but isn't a worktree on a branch."
+  else
+    echo "${RED}Error:${NC} $dir is already a worktree for branch '${current}', not '${branch}'."
+  fi
+  echo "  Pick another folder with ${GREEN}--name=<dir>${NC}, or remove that worktree first."
+  return 1
+}
+
 # Parse --serverless[=type] → sets SERVERLESS_TYPE ("" = off). Returns 1 on bad type.
 parse_serverless_flag() {
   case "$1" in
@@ -1238,6 +1256,8 @@ cmd_switch() {
   short_name="${custom_name:-$(echo "$branch" | sed 's|.*/||')}"   # --name=<dir> overrides the branch-derived folder name
   validate_worktree_name "$short_name" || exit 1
   worktree_dir="$WORKTREE_BASE/$short_name"
+  # Before stopping kibana-feat or removing anything: refuse a folder that belongs to another branch
+  check_reusable_worktree "$worktree_dir" "$branch" || exit 1
 
   echo ""
   echo "${BOLD}Switching kibana-feat → $branch${NC}"
@@ -1365,6 +1385,7 @@ cmd_new() {
   short_name="${custom_name:-$(echo "$branch" | sed 's|.*/||')}"   # --name=<dir> overrides the branch-derived folder name
   validate_worktree_name "$short_name" || exit 1
   worktree_dir="$WORKTREE_BASE/$short_name"
+  check_reusable_worktree "$worktree_dir" "$branch" || exit 1
 
   if tmux has-session -t "$session" 2>/dev/null; then
     echo "${YELLOW}Session '$session' already exists. Attaching...${NC}"

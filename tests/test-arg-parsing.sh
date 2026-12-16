@@ -191,6 +191,21 @@ it "validate_worktree_name accepts plain folder names, rejects paths and shell m
   for n in ../../x a/b .. -rf 'x;rm' 'x$(id)' ''; do validate_worktree_name "$n" >/dev/null 2>&1; r+="$?"; done
   assert_eq "0001111111" "$r"
 
+eval "$(sed -n '/^check_reusable_worktree()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
+
+it "check_reusable_worktree reuses only a worktree on the requested branch"
+  repo="$TEST_DIR/wt-repo"
+  git init -q -b main "$repo" && git -C "$repo" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+  git -C "$repo" branch other
+  git -C "$repo" worktree add -q "$TEST_DIR/wt-other" other 2>/dev/null
+  mkdir -p "$TEST_DIR/wt-plain"
+  r=""
+  check_reusable_worktree "$TEST_DIR/wt-missing" other >/dev/null; r+="$?"
+  check_reusable_worktree "$TEST_DIR/wt-other"   other >/dev/null; r+="$?"
+  check_reusable_worktree "$TEST_DIR/wt-other"   main  >/dev/null; r+="$?"
+  check_reusable_worktree "$TEST_DIR/wt-plain"   main  >/dev/null; r+="$?"
+  assert_eq "0011" "$r"
+
 
 # ══════════════════════════════════════════════════════════
 #  PORT ASSIGNMENT
