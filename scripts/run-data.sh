@@ -71,8 +71,10 @@ if [[ "$ES_HOST" != *"localhost"* && "$ES_HOST" != *"127.0.0.1"* ]]; then
   IS_REMOTE=true
 fi
 
-# Local serverless ES is HTTPS with a self-signed dev cert → Node scripts (data_forge,
-# synthtrace) must skip TLS verification. Local hosts only; remote clusters keep it on.
+# Local serverless ES is HTTPS with a self-signed dev cert → synthtrace must skip TLS
+# verification. Local hosts only; remote clusters keep it on. Not for data_forge: it loads
+# Kibana's dev CA itself, and Kibana's setup_node_env/exit_on_warning.js exits on the
+# warning this variable triggers ("Terminating process..." right after the first ES call).
 NODE_TLS_ENV=()
 [[ "$ES_HOST" == https://localhost* || "$ES_HOST" == https://127.0.0.1* ]] && NODE_TLS_ENV=(NODE_TLS_REJECT_UNAUTHORIZED=0)
 
@@ -164,7 +166,7 @@ case "$1" in
       exit 1
     fi
     echo "📊  SLO data template: $template"
-    env "${NODE_TLS_ENV[@]}" node x-pack/scripts/data_forge.js \
+    node x-pack/scripts/data_forge.js \
       --events-per-cycle "$epc" \
       --lookback now-1d \
       --dataset fake_stack \
