@@ -99,7 +99,7 @@ Created on demand with `~/dev-start.sh new <branch>` for PR reviews, hotfixes, t
 |---|---|---|---|
 | kibana-feat | 5601 | 9200 | kibana-feat.local |
 | kibana-main | 5602 | 9201 | kibana-main.local |
-| kibana-\<branch\> | 5603+ (auto) | 9202+ (auto) | localhost |
+| kibana-\<branch\> | 5604+ (auto) | 9203+ (auto; 9202 skipped) | localhost |
 
 **Design rationale:** `kibana-feat` always gets the default ports (5601/9200) because that's where active development happens. No port memorization needed. When you switch to a new feature branch via `switch`, the new branch inherits the default ports automatically.
 

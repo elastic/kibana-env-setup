@@ -14,15 +14,17 @@ source "$_SELF_DIR/test-helpers.sh"
 # ── Setup: source functions from dev-start.sh ─────────────
 # We source just the functions we need, not the whole script
 # (which would trigger the router at the bottom)
-TEMPLATE="$PROJECT_DIR/kibana.dev.yml.template"
+# Use the tracked example, not the gitignored local template (it holds secrets and may
+# be missing or customised), so the tests behave the same on every machine and in CI.
+TEMPLATE="$PROJECT_DIR/kibana.dev.yml.template.example"
 
 # Colors needed by the functions
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-BLUE='\033[0;34m'
-YELLOW='\033[1;33m'
-BOLD='\033[1m'
-NC='\033[0m'
+RED=$'\033[0;31m'
+GREEN=$'\033[0;32m'
+BLUE=$'\033[0;34m'
+YELLOW=$'\033[1;33m'
+BOLD=$'\033[1m'
+NC=$'\033[0m'
 
 # Extract functions from dev-start.sh
 eval "$(sed -n '/^generate_kibana_dev_yml()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
@@ -218,6 +220,52 @@ it "port stays consistent after local→remote→local"
   generate_kibana_dev_yml "$worktree" 5601 9200 > /dev/null 2>&1
   port=$(grep -E "^ *port:" "$worktree/config/kibana.dev.yml" | head -1 | awk '{print $2}')
   assert_eq "5601" "$port"
+
+
+# ══════════════════════════════════════════════════════════
+#  SERVERLESS CONFIG (--serverless flag)
+# ══════════════════════════════════════════════════════════
+
+eval "$(sed -n '/^generate_serverless_kibana_dev_yml()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
+eval "$(sed -n '/^get_serverless_type()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
+eval "$(sed -n '/^parse_serverless_flag()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
+
+describe "generate_serverless_kibana_dev_yml"
+
+worktree="$TEST_DIR/worktree-serverless-1"
+generate_serverless_kibana_dev_yml "$worktree" 5603 9202 security > /dev/null 2>&1
+yml="$worktree/config/kibana.dev.yml"
+
+it "writes ports in the format the restart/list/status greps expect, plus the type marker"
+  port=$(grep -E "^ *port:" "$yml" | head -1 | awk '{print $2}')
+  es_port=$(grep -E "^ *- \"?https?://localhost:" "$yml" | head -1 | sed 's|.*://localhost:||' | tr -d ' "')
+  assert_eq "5603/9202/security" "$port/$es_port/$(get_serverless_type "$worktree")"
+
+it "contains no stateful-only xpack keys"
+  assert_file_not_contains "$yml" "^xpack\."
+
+it "get_serverless_type is empty for a stateful config"
+  worktree="$TEST_DIR/worktree-serverless-2"
+  generate_kibana_dev_yml "$worktree" 5601 9200 > /dev/null 2>&1
+  assert_eq "" "$(get_serverless_type "$worktree")"
+
+it "parse_serverless_flag defaults to oblt, accepts =type, rejects unknown"
+  SERVERLESS_TYPE=""; parse_serverless_flag "--serverless"
+  a="$SERVERLESS_TYPE"
+  parse_serverless_flag "--serverless=es"
+  b="$SERVERLESS_TYPE"
+  parse_serverless_flag "--serverless=bogus" > /dev/null 2>&1; rc=$?
+  assert_eq "oblt/es/1" "$a/$b/$rc"
+
+eval "$(sed -n '/^ensure_no_other_serverless_es()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
+
+it "ensure_no_other_serverless_es: allows none/own port, refuses another session's ES unless SERVERLESS_TAKEOVER"
+  serverless_es_owner_port() { echo "$MOCK_OWNER"; }   # mock docker
+  MOCK_OWNER="";     ensure_no_other_serverless_es 9200 > /dev/null 2>&1; r1=$?
+  MOCK_OWNER="9200"; ensure_no_other_serverless_es 9200 > /dev/null 2>&1; r2=$?
+  MOCK_OWNER="9200"; ensure_no_other_serverless_es 9202 > /dev/null 2>&1; r3=$?
+  SERVERLESS_TAKEOVER=true ensure_no_other_serverless_es 9200 > /dev/null 2>&1; r4=$?
+  assert_eq "0/0/1/0" "$r1/$r2/$r3/$r4"
 
 
 # ── Print results ─────────────────────────────────────────

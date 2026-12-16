@@ -5,8 +5,10 @@
 #  USAGE:
 #    Sessions:
 #      (no args)                              start/attach all sessions (+ recover orphaned worktrees)
-#      switch <branch> [--remote]             switch kibana-feat to a branch
-#      new <branch> [--full] [--remote]       create worktree + hotfix session
+#      switch <branch> [--remote|--serverless[=type]] [--name=<dir>]  switch kibana-feat to a branch
+#                                             (--name=<dir>: worktree folder name, default = branch name)
+#      new <branch> [--full] [--remote|--serverless[=type]] create worktree + hotfix session
+#                                             (--serverless: oblt|security|es, default oblt; Docker ES)
 #      attach <branch>                        attach to an existing session
 #      kill <branch>                          kill session + remove worktree
 #      kill-all                               kill ALL kibana-* sessions
@@ -34,7 +36,7 @@
 #  WINDOWS PER SESSION (full):
 #    0: servers   [left: ES+bootstrap  |  right: Kibana (auto-started)]
 #    1: cursor    [left: cursor-agent  |  right: spare shell]
-#    2: scripts   [left: synthetics    |  right: inject data]
+#    2: scripts   [left: synthetics    |  middle: SLO data  |  right: APM data]
 #    3: git       [single pane]
 #    4: editor    [single pane — vim, /etc/hosts, config files]
 #    5: checks    [top-left: eslint | top-right: type check | bottom: jest]
@@ -43,7 +45,7 @@
 #  WINDOWS PER SESSION (lightweight):
 #    0: servers   [left: ES+bootstrap  |  right: Kibana (auto-started)]
 #    1: cursor    [left: cursor-agent  |  right: spare shell]
-#    2: scripts   [left: synthetics    |  right: inject data]
+#    2: scripts   [left: synthetics    |  middle: SLO data  |  right: APM data]
 #    3: git       [single pane]
 #    4: editor    [single pane]
 # ============================================================
@@ -85,8 +87,8 @@ FEAT_ES_PORT="${FEAT_ES_PORT:-9200}"
 FEAT_HOST="${FEAT_HOST:-kibana-feat.local}"
 
 # Hotfix sessions scan upward from these ports
-HOTFIX_KIBANA_PORT_START="${HOTFIX_KIBANA_PORT_START:-5603}"
-HOTFIX_ES_PORT_START="${HOTFIX_ES_PORT_START:-9202}"
+HOTFIX_KIBANA_PORT_START="${HOTFIX_KIBANA_PORT_START:-5604}"
+HOTFIX_ES_PORT_START="${HOTFIX_ES_PORT_START:-9203}"   # 9202 is skipped: serverless ES (es02) always publishes it
 
 # ── END CONFIG ────────────────────────────────────────────
 
@@ -116,10 +118,12 @@ load_feat_state() {
 
 save_feat_state() {
   local branch="$1" dir="$2"
+  # ${(q)…} shell-quotes the values: this file is `source`d later, so a branch name with
+  # e.g. $(…) or ; in it must stay a plain string, never run as code.
   cat > "$STATE_FILE" <<EOF
 # Auto-managed by dev-start.sh — do not edit manually
-FEAT_BRANCH=$branch
-FEAT_DIR=$dir
+FEAT_BRANCH=${(q)branch}
+FEAT_DIR=${(q)dir}
 EOF
   echo "${GREEN}✓${NC} State saved → $STATE_FILE"
 }
@@ -137,13 +141,17 @@ collect_assigned_ports() {
   local reserved=()
   # Main and feat reserved ports
   reserved+=("$MAIN_KIBANA_PORT" "$MAIN_ES_PORT" "$FEAT_KIBANA_PORT" "$FEAT_ES_PORT")
+  # Host ports serverless ES (kbn-es) always publishes, whatever --port is: es01 → 9300,
+  # es02 → 9202 + 9302. An ES session on one of them would stop any serverless cluster
+  # from starting (and a serverless session there would clash with its own es02).
+  reserved+=(9202 9300 9302)
   # Scan all worktree configs
   local yml
   for yml in "$WORKTREE_BASE"/*/config/kibana.dev.yml; do
     [[ -f "$yml" ]] || continue
     local k_port es_port
     k_port=$(grep -E "^ *port:" "$yml" 2>/dev/null | head -1 | awk '{print $2}')
-    es_port=$(grep -E "^ *- \"?http://localhost:" "$yml" 2>/dev/null | head -1 | sed 's|.*http://localhost:||' | tr -d ' "')
+    es_port=$(grep -E "^ *- \"?https?://localhost:" "$yml" 2>/dev/null | head -1 | sed 's|.*://localhost:||' | tr -d ' "')
     [[ -n "$k_port" ]] && reserved+=("$k_port")
     [[ -n "$es_port" ]] && reserved+=("$es_port")
   done
@@ -151,7 +159,7 @@ collect_assigned_ports() {
   if [[ -f "$KIBANA_MAIN_DIR/config/kibana.dev.yml" ]]; then
     local mk mp
     mk=$(grep -E "^ *port:" "$KIBANA_MAIN_DIR/config/kibana.dev.yml" 2>/dev/null | head -1 | awk '{print $2}')
-    mp=$(grep -E "^ *- \"?http://localhost:" "$KIBANA_MAIN_DIR/config/kibana.dev.yml" 2>/dev/null | head -1 | sed 's|.*http://localhost:||' | tr -d ' "')
+    mp=$(grep -E "^ *- \"?https?://localhost:" "$KIBANA_MAIN_DIR/config/kibana.dev.yml" 2>/dev/null | head -1 | sed 's|.*://localhost:||' | tr -d ' "')
     [[ -n "$mk" ]] && reserved+=("$mk")
     [[ -n "$mp" ]] && reserved+=("$mp")
   fi
@@ -159,7 +167,7 @@ collect_assigned_ports() {
   if [[ -n "${FEAT_DIR:-}" && -f "$FEAT_DIR/config/kibana.dev.yml" ]]; then
     local fk fp
     fk=$(grep -E "^ *port:" "$FEAT_DIR/config/kibana.dev.yml" 2>/dev/null | head -1 | awk '{print $2}')
-    fp=$(grep -E "^ *- \"?http://localhost:" "$FEAT_DIR/config/kibana.dev.yml" 2>/dev/null | head -1 | sed 's|.*http://localhost:||' | tr -d ' "')
+    fp=$(grep -E "^ *- \"?https?://localhost:" "$FEAT_DIR/config/kibana.dev.yml" 2>/dev/null | head -1 | sed 's|.*://localhost:||' | tr -d ' "')
     [[ -n "$fk" ]] && reserved+=("$fk")
     [[ -n "$fp" ]] && reserved+=("$fp")
   fi
@@ -272,6 +280,122 @@ generate_remote_kibana_dev_yml() {
   echo "${GREEN}✓${NC} config/kibana.dev.yml  → Kibana :$kibana_port  ES: ${BLUE}${remote_host:-remote}${NC}"
 }
 
+# Serverless Kibana (yarn serverless-<type>) with Docker-based serverless ES.
+# kibana.dev.yml is still loaded in serverless mode, and the stock default config
+# template contains stateful-only xpack.* keys that serverless Kibana rejects at
+# boot — so we write a minimal file instead. The "# Serverless: <type>" marker is
+# what kbn-start.sh / sync / restart use to detect serverless worktrees; the
+# elasticsearch.hosts line keeps the existing port-parsing greps working.
+generate_serverless_kibana_dev_yml() {
+  local dir="$1" kibana_port="$2" es_port="$3" type="${4:-oblt}"
+
+  mkdir -p "$dir/config"
+  cat > "$dir/config/kibana.dev.yml" <<EOF
+# Serverless: $type — generated by dev-start.sh --serverless
+# Minimal on purpose: stateful-only settings break serverless Kibana. Add serverless-safe overrides below.
+# No xpack.fleet.* block: a self-hosted Fleet Server can't run against serverless ES
+# (it needs /_fleet/_fleet_msearch, which serverless doesn't offer) — so no private locations here.
+server:
+  port: $kibana_port
+elasticsearch.hosts:
+  - https://localhost:$es_port
+EOF
+  echo "${GREEN}✓${NC} config/kibana.dev.yml  → Kibana :$kibana_port  ES :$es_port  (serverless ${BLUE}$type${NC})"
+}
+
+# Print the serverless project type if the worktree's kibana.dev.yml is serverless (empty otherwise)
+get_serverless_type() {
+  sed -n 's/^# Serverless: *\([a-z]*\).*/\1/p' "$1/config/kibana.dev.yml" 2>/dev/null | head -1
+}
+
+# Serverless ES runs as Docker containers (es01..es03, plus uiam / uiam-cosmosdb helpers
+# seen on recent branches), NOT a process owned by the pane — never `lsof | kill` its
+# port, that would hit Docker's port proxy.
+# $1 (optional) = ES port of the session doing the cleanup. When given, a cluster that is
+# running for ANOTHER session (owner = es01's http.port) is left alone, so killing or
+# restarting a serverless session that never got the cluster can't take it down.
+remove_serverless_es_containers() {
+  command -v docker >/dev/null 2>&1 || return 0
+  local es_port="${1:-}" owner
+  if [[ -n "$es_port" ]]; then
+    owner=$(serverless_es_owner_port)
+    if [[ -n "$owner" && "$owner" != "$es_port" ]]; then
+      echo "${YELLOW}⚠${NC} Serverless ES belongs to another session (ES port $owner) — leaving it running."
+      return 0
+    fi
+  fi
+  local ids
+  ids=$(docker ps -aq --filter "name=^es0[0-9]$" --filter "name=^uiam$" --filter "name=^uiam-cosmosdb$" 2>/dev/null)
+  [[ -z "$ids" ]] && return 0
+  echo "$ids" | xargs docker rm -f >/dev/null 2>&1 && echo "${GREEN}✓${NC} Removed serverless ES containers"
+}
+
+# ES port of the session that owns the RUNNING serverless cluster (empty = none running).
+# Read from es01's http.port env (kbn-es sets it from --port; default 9200). The published
+# ports can't be used: es01/es02 always also publish 9300/9202/9302, whatever --port is.
+serverless_es_owner_port() {
+  command -v docker >/dev/null 2>&1 || return 0
+  [[ -z "$(docker ps -q --filter "name=^es01$" 2>/dev/null)" ]] && return 0
+  local p
+  p=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' es01 2>/dev/null \
+    | sed -n 's/^http\.port=//p' | head -1)
+  echo "${p:-9200}"
+}
+
+# Refuse to start a serverless session while another session's serverless ES is running:
+# the fixed container names mean `es serverless --kill` would take that session's ES down.
+# $1 = ES port the new session will use. SERVERLESS_TAKEOVER=true skips the check.
+# (kbn-start.sh repeats this check at ES start, which also covers restart/recover.)
+ensure_no_other_serverless_es() {
+  local es_port="$1" owner
+  [[ "${SERVERLESS_TAKEOVER:-false}" == true ]] && return 0
+  owner=$(serverless_es_owner_port)
+  [[ -z "$owner" || "$owner" == "$es_port" ]] && return 0
+  echo "${RED}Error:${NC} serverless ES is already running for another session (ES port $owner)."
+  echo "  Only one serverless session at a time (fixed Docker container names)."
+  echo "  Kill or restart that session without --serverless first, or re-run with ${GREEN}SERVERLESS_TAKEOVER=true${NC}."
+  return 1
+}
+
+# Worktree folder names (from --name=<dir> or the branch's last path segment) become a path
+# under WORKTREE_BASE and end up in the sourced state file, so allow only one plain folder
+# name: letters, digits, . _ - ; no "/", no "." or "..", no leading "-".
+validate_worktree_name() {
+  local name="$1" re='^[A-Za-z0-9._-]+$'   # regex in a variable: works in zsh and bash (tests)
+  if [[ -z "$name" || "$name" == "." || "$name" == ".." || "$name" == -* || ! "$name" =~ $re ]]; then
+    echo "${RED}Error:${NC} Invalid worktree folder name '$name'."
+    echo "  Use a single folder name with letters, digits, '.', '_' or '-' (e.g. ${GREEN}--name=my-feature${NC})."
+    return 1
+  fi
+}
+
+# An existing folder at the target path is only reused if it's a worktree checked out on
+# the requested branch. Otherwise (e.g. --name=<dir> pointing at another branch's worktree,
+# or two branches like alice/fix and bob/fix mapping to the same folder) we'd record it as
+# this branch's worktree and start Kibana on the wrong checkout. Returns 1 with a hint.
+check_reusable_worktree() {
+  local dir="$1" branch="$2" current
+  [[ -e "$dir" ]] || return 0
+  current=$(git -C "$dir" symbolic-ref --short -q HEAD 2>/dev/null)
+  [[ "$current" == "$branch" ]] && return 0
+  if [[ -z "$current" ]]; then
+    echo "${RED}Error:${NC} $dir already exists but isn't a worktree on a branch."
+  else
+    echo "${RED}Error:${NC} $dir is already a worktree for branch '${current}', not '${branch}'."
+  fi
+  echo "  Pick another folder with ${GREEN}--name=<dir>${NC}, or remove that worktree first."
+  return 1
+}
+
+# Parse --serverless[=type] → sets SERVERLESS_TYPE ("" = off). Returns 1 on bad type.
+parse_serverless_flag() {
+  case "$1" in
+    --serverless)            SERVERLESS_TYPE="oblt" ;;
+    --serverless=oblt|--serverless=security|--serverless=es) SERVERLESS_TYPE="${1#--serverless=}" ;;
+    *) echo "${RED}Error:${NC} Unknown serverless type in '$1' (use oblt, security or es)."; return 1 ;;
+  esac
+}
+
 generate_cursor_mcp_json() {
   local dir="$1" kibana_port="$2" host="$3"
   local kibana_url
@@ -300,7 +424,7 @@ get_es_display() {
   local yml="$1"
   [[ ! -f "$yml" ]] && echo ":unknown" && return
   local local_port
-  local_port=$(grep -E "^ *- \"?http://localhost:" "$yml" 2>/dev/null | head -1 | sed 's|.*http://localhost:||' | tr -d ' "')
+  local_port=$(grep -E "^ *- \"?https?://localhost:" "$yml" 2>/dev/null | head -1 | sed 's|.*://localhost:||' | tr -d ' "')
   if [[ -n "$local_port" ]]; then
     echo ":$local_port"
     return
@@ -372,8 +496,11 @@ setup_servers_window() {
   tmux split-window -h -c "$dir" -t "${session}:servers"
   tmux send-keys -t "${session}:servers" "cd $dir" Enter
   tmux select-pane -t "${session}:servers.0"
+  # SERVERLESS_TAKEOVER is passed through: the pane shell doesn't inherit this script's env
+  local takeover_env=""
+  [[ "${SERVERLESS_TAKEOVER:-false}" == true ]] && takeover_env="SERVERLESS_TAKEOVER=true "
   tmux send-keys -t "${session}:servers.0" \
-    "$KBN_START $data_folder --kibana-port $kibana_port --es-port $es_port --host $host" \
+    "${takeover_env}$KBN_START $data_folder --kibana-port $kibana_port --es-port $es_port --host $host" \
     Enter
 }
 
@@ -410,10 +537,13 @@ build_kibana_session() {
   # 2: scripts
   tmux new-window -t "$session" -n "scripts" -c "$dir"
   tmux split-window -h -c "$dir" -t "${session}:scripts"
+  tmux split-window -h -c "$dir" -t "${session}:scripts.1"
   # left pane — synthetics private location (with session-specific ports)
   tmux send-keys -t "${session}:scripts.0" "$RUN_DATA synthetics"
-  # right pane — SLO data ingestion (data_forge with session-specific ports)
+  # middle pane — SLO data ingestion (data_forge with session-specific ports)
   tmux send-keys -t "${session}:scripts.1" "$RUN_DATA slo"
+  # right pane — APM data (synthtrace simple_trace --live with session-specific ports)
+  tmux send-keys -t "${session}:scripts.2" "$RUN_DATA apm"
   tmux select-pane -t "${session}:scripts.0"
 
   # 3: git
@@ -459,10 +589,13 @@ build_lightweight_session() {
   # 2: scripts
   tmux new-window -t "$session" -n "scripts" -c "$dir"
   tmux split-window -h -c "$dir" -t "${session}:scripts"
+  tmux split-window -h -c "$dir" -t "${session}:scripts.1"
   # left pane — synthetics private location (with session-specific ports)
   tmux send-keys -t "${session}:scripts.0" "$RUN_DATA synthetics"
-  # right pane — SLO data ingestion (data_forge with session-specific ports)
+  # middle pane — SLO data ingestion (data_forge with session-specific ports)
   tmux send-keys -t "${session}:scripts.1" "$RUN_DATA slo"
+  # right pane — APM data (synthtrace simple_trace --live with session-specific ports)
+  tmux send-keys -t "${session}:scripts.2" "$RUN_DATA apm"
   tmux select-pane -t "${session}:scripts.0"
 
   # 3: git
@@ -489,8 +622,8 @@ print_help() {
   echo ""
   echo "  ${YELLOW}Sessions${NC}"
   echo "    ${GREEN}(no args)${NC}                              Start/attach all sessions (+ recover orphans)"
-  echo "    ${GREEN}switch <branch> [--remote]${NC}             Switch kibana-feat to a branch"
-  echo "    ${GREEN}new <branch> [--full] [--remote]${NC}       Create worktree + hotfix session"
+  echo "    ${GREEN}switch <branch> [--remote|--serverless]${NC} Switch kibana-feat to a branch (--serverless[=oblt|security|es], default oblt)"
+  echo "    ${GREEN}new <branch> [--full] [--remote|--serverless]${NC}  Create worktree + hotfix session"
   echo "    ${GREEN}attach <branch>${NC}                        Attach to an existing session"
   echo "    ${GREEN}kill <branch>${NC}                          Kill session + remove worktree"
   echo "    ${GREEN}kill-all${NC}                               Kill ALL kibana-* sessions"
@@ -518,6 +651,7 @@ print_help() {
   echo "  ${YELLOW}Examples:${NC}"
   echo "    ./dev-start.sh switch feature/slo-filters --remote"
   echo "    ./dev-start.sh new fix/slo-crash --full --remote"
+  echo "    ./dev-start.sh switch feature/my-slo-ui --serverless      # serverless oblt (yarn es serverless + yarn serverless-oblt)"
   echo "    ./dev-start.sh restart feat"
   echo "    ./dev-start.sh renew                          # auto-detects cluster, updates all remote sessions"
   echo "    ./dev-start.sh renew --session feat            # only update feat session"
@@ -743,7 +877,7 @@ cmd_list() {
   if [[ -f "$KIBANA_MAIN_DIR/config/kibana.dev.yml" ]]; then
     local chk_main_k chk_main_es
     chk_main_k=$(grep -E "^ *port:" "$KIBANA_MAIN_DIR/config/kibana.dev.yml" 2>/dev/null | head -1 | awk '{print $2}')
-    chk_main_es=$(grep -E "^ *- \"?http://localhost:" "$KIBANA_MAIN_DIR/config/kibana.dev.yml" 2>/dev/null | head -1 | sed 's|.*http://localhost:||' | tr -d ' "')
+    chk_main_es=$(grep -E "^ *- \"?https?://localhost:" "$KIBANA_MAIN_DIR/config/kibana.dev.yml" 2>/dev/null | head -1 | sed 's|.*://localhost:||' | tr -d ' "')
     if [[ -n "$chk_main_k" && "$chk_main_k" != "$MAIN_KIBANA_PORT" ]]; then
       warnings+=("kibana-main: kibana.dev.yml has Kibana port $chk_main_k but expected $MAIN_KIBANA_PORT — fix: manually update to $MAIN_KIBANA_PORT or delete the file and re-run: ~/dev-start.sh")
     fi
@@ -757,7 +891,7 @@ cmd_list() {
     source "$STATE_FILE"
     if [[ -f "$FEAT_DIR/config/kibana.dev.yml" ]]; then
       existing_k=$(grep -E "^ *port:" "$FEAT_DIR/config/kibana.dev.yml" 2>/dev/null | head -1 | awk '{print $2}')
-      existing_es=$(grep -E "^ *- \"?http://localhost:" "$FEAT_DIR/config/kibana.dev.yml" 2>/dev/null | head -1 | sed 's|.*http://localhost:||' | tr -d ' "')
+      existing_es=$(grep -E "^ *- \"?https?://localhost:" "$FEAT_DIR/config/kibana.dev.yml" 2>/dev/null | head -1 | sed 's|.*://localhost:||' | tr -d ' "')
       if [[ -n "$existing_k" && "$existing_k" != "$FEAT_KIBANA_PORT" ]]; then
         warnings+=("kibana-feat: kibana.dev.yml has Kibana port $existing_k but expected $FEAT_KIBANA_PORT — run: ~/dev-start.sh switch $FEAT_BRANCH")
       fi
@@ -775,7 +909,65 @@ cmd_list() {
     done
   fi
 
+  print_memory_summary
+
   echo ""
+}
+
+# Approximate memory footprint of the dev environment, with a warning when it gets heavy.
+# Every Kibana dev instance runs its own server + rspack optimizer watcher, and serverless
+# ES adds Docker nodes — several at once can exhaust RAM (Fleet/ES request timeouts,
+# "system has run out of application memory"). Thresholds: MEM_WARN_GB (default 16) of
+# Kibana/ES host processes + serverless ES containers (docker stats), or more than MEM_WARN_INSTANCES (default 3) RUNNING Kibana instances
+# (idle tmux sessions cost almost nothing, so they are shown but not counted).
+# Note: `ps` RSS excludes macOS-compressed/swapped memory, so Activity Monitor can show more.
+MEM_WARN_GB="${MEM_WARN_GB:-16}"
+MEM_WARN_INSTANCES="${MEM_WARN_INSTANCES:-3}"
+print_memory_summary() {
+  local sessions kibanas node_gb docker_bytes docker_gb sl_containers heavy=false
+  sessions=$(tmux list-sessions -F '#{session_name}' 2>/dev/null | grep -c '^kibana')
+  # Running Kibana instances = distinct --port values on `scripts/kibana` processes
+  # (the dev server and its child share the same args; kbn-start.sh always passes --port)
+  kibanas=$(ps -axo command= 2>/dev/null | grep 'scripts/kibana' | grep -v grep \
+    | grep -o -- '--port=[0-9]*' | sort -u | wc -l | tr -d ' ')
+  # RSS of Kibana dev servers / optimizer / `es` wrappers (node) and local ES (java under .es/)
+  node_gb=$(ps -axo rss=,command= 2>/dev/null \
+    | awk '(/node/ && /(scripts\/(kibana|es|serverless)|rspack|kbn)/) || (/java/ && /(\.es\/|elasticsearch)/) { s += $1 } END { printf "%.1f", s / 1048576 }')
+
+  echo ""
+  echo "${BOLD}Memory (approx):${NC}"
+  printf "  %-24s %s GB  (%s Kibana running, %s tmux session(s))\n" "Kibana/ES (resident)" "${node_gb:-0}" "${kibanas:-0}" "$sessions"
+
+  # Serverless ES runs inside Docker's VM, invisible to `ps` above → add the containers'
+  # actual usage from `docker stats` (not the VM limit) so the warning reflects it.
+  local sl_ids sl_gb="0" total_gb
+  if command -v docker >/dev/null 2>&1; then
+    sl_ids=$(docker ps -q --filter "name=^es0[0-9]$" --filter "name=^uiam$" --filter "name=^uiam-cosmosdb$" 2>/dev/null)
+    if [[ -n "$sl_ids" ]]; then
+      sl_containers=$(docker ps -q --filter "name=^es0[0-9]$" 2>/dev/null | wc -l | tr -d ' ')
+      # MemUsage looks like "1.43GiB / 7.65GiB" → sum the first value, normalised to GB
+      sl_gb=$(docker stats --no-stream --format '{{.MemUsage}}' ${(f)sl_ids} 2>/dev/null \
+        | awk '{ v = $1; n = v + 0;
+                 if (v ~ /GiB|GB/) s += n; else if (v ~ /MiB|MB/) s += n / 1024; else if (v ~ /KiB|kB/) s += n / 1048576 }
+               END { printf "%.1f", s }')
+      printf "  %-24s %s GB  (%s ES node(s) + UIAM, from docker stats)\n" "Serverless ES (Docker)" "${sl_gb:-0}" "$sl_containers"
+    fi
+    docker_bytes=$(docker info --format '{{.MemTotal}}' 2>/dev/null)
+    if [[ -n "$docker_bytes" ]]; then
+      docker_gb=$(awk -v b="$docker_bytes" 'BEGIN { printf "%.0f", b / 1073741824 }')
+      printf "  %-24s %s GB  (cap on the VM, not current usage)\n" "Docker VM limit" "$docker_gb"
+    fi
+  fi
+  total_gb=$(awk -v a="${node_gb:-0}" -v b="${sl_gb:-0}" 'BEGIN { printf "%.1f", a + b }')
+
+  if awk -v n="$total_gb" -v t="$MEM_WARN_GB" 'BEGIN { exit !(n > t) }' || [[ "${kibanas:-0}" -gt "$MEM_WARN_INSTANCES" ]]; then
+    heavy=true
+  fi
+  if [[ "$heavy" == true ]]; then
+    echo "  ${YELLOW}⚠${NC} Heavy: each Kibana dev instance runs its own optimizer, serverless ES adds Docker ES nodes."
+    echo "    Stop idle sessions (${GREEN}kill <branch>${NC}), restart secondary ones with ${GREEN}restart <s> --no-watch${NC},"
+    echo "    and check ${GREEN}docker stats --no-stream${NC}; Docker Desktop's memory cap (~10-12 GB is enough) bounds how far its VM grows."
+  fi
 }
 
 cmd_status() {
@@ -794,7 +986,7 @@ cmd_status() {
     kibana_port=$(grep -E "^ *port:" "$yml" 2>/dev/null | head -1 | awk '{print $2}')
 
     # Detect local vs remote
-    es_port=$(grep -E "^ *- \"?http://localhost:" "$yml" 2>/dev/null | head -1 | sed 's|.*http://localhost:||' | tr -d ' "')
+    es_port=$(grep -E "^ *- \"?https?://localhost:" "$yml" 2>/dev/null | head -1 | sed 's|.*://localhost:||' | tr -d ' "')
     es_host=$(grep -E "^ *hosts: https?://" "$yml" 2>/dev/null | head -1 | awk '{print $2}' | tr -d '"')
     is_remote=false
     [[ -z "$es_port" ]] && is_remote=true
@@ -844,7 +1036,10 @@ cmd_status() {
     else
       es_display=":$es_port"
       local es_http
-      es_http=$(curl -s -o /dev/null -w "%{http_code}" "http://localhost:${es_port}/" --max-time 3 2>/dev/null)
+      # Serverless ES serves HTTPS with a dev certificate → use the URL scheme from the yml, skip cert check
+      local es_scheme="http"
+      grep -qE "^ *- \"?https://localhost:" "$yml" 2>/dev/null && es_scheme="https"
+      es_http=$(curl -sk -o /dev/null -w "%{http_code}" "${es_scheme}://localhost:${es_port}/" --max-time 3 2>/dev/null)
       [[ -z "$es_http" ]] && es_http="000"
       if [[ "$es_http" == "200" || "$es_http" == "401" ]]; then
         es_status="up" ; es_color="$GREEN"
@@ -935,6 +1130,15 @@ cmd_sync() {
     local yml="$dir/config/kibana.dev.yml"
     local use_remote=false
 
+    # Serverless worktrees keep their minimal config (the stateful template would break them)
+    local sl_type
+    sl_type=$(get_serverless_type "$dir")
+    if [[ -n "$sl_type" && "$force_remote" != true && "$force_local" != true ]]; then
+      generate_serverless_kibana_dev_yml "$dir" "$kibana_port" "$es_port" "$sl_type"
+      synced=$((synced + 1))
+      return
+    fi
+
     if [[ "$force_remote" == true ]]; then
       use_remote=true
     elif [[ "$force_local" == true ]]; then
@@ -984,7 +1188,7 @@ cmd_sync() {
         tmux has-session -t "$session_name" 2>/dev/null || continue
         local wt_port wt_es_port
         wt_port=$(grep -E "^ *port:" "$yml" 2>/dev/null | head -1 | awk '{print $2}')
-        wt_es_port=$(grep -E "^ *- \"?http://localhost:" "$yml" 2>/dev/null | head -1 | sed 's|.*http://localhost:||' | tr -d ' "')
+        wt_es_port=$(grep -E "^ *- \"?https?://localhost:" "$yml" 2>/dev/null | head -1 | sed 's|.*://localhost:||' | tr -d ' "')
         sync_one "$session_name" "$WORKTREE_BASE/$wt_name" "${wt_port}" "${wt_es_port}"
       done
       ;;
@@ -996,7 +1200,7 @@ cmd_sync() {
       if [[ -f "$wt_dir/config/kibana.dev.yml" ]]; then
         local wt_port wt_es_port
         wt_port=$(grep -E "^ *port:" "$wt_dir/config/kibana.dev.yml" 2>/dev/null | head -1 | awk '{print $2}')
-        wt_es_port=$(grep -E "^ *- \"?http://localhost:" "$wt_dir/config/kibana.dev.yml" 2>/dev/null | head -1 | sed 's|.*http://localhost:||' | tr -d ' "')
+        wt_es_port=$(grep -E "^ *- \"?https?://localhost:" "$wt_dir/config/kibana.dev.yml" 2>/dev/null | head -1 | sed 's|.*://localhost:||' | tr -d ' "')
         sync_one "kibana-$short_name" "$wt_dir" "${wt_port}" "${wt_es_port}"
       elif [[ -d "$wt_dir" ]]; then
         # Worktree exists but has no kibana.dev.yml (e.g. created outside `new`) —
@@ -1022,25 +1226,38 @@ cmd_sync() {
 }
 
 cmd_switch() {
-  local branch="" use_remote=false
+  local branch="" use_remote=false SERVERLESS_TYPE="" custom_name=""
 
-  # Parse arguments: branch name and optional --remote flag
+  # Parse arguments: branch name and optional --remote / --serverless[=type] / --name=<dir> flags
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --remote) use_remote=true; shift ;;
+      --name=*) custom_name="${1#--name=}"; shift ;;
+      --serverless|--serverless=*) parse_serverless_flag "$1" || exit 1; shift ;;
       *)        branch="$1"; shift ;;
     esac
   done
 
   if [[ -z "$branch" ]]; then
     echo "${RED}Error:${NC} Please provide a branch name."
-    echo "  Usage: ${GREEN}./dev-start.sh switch <branch> [--remote]${NC}"
+    echo "  Usage: ${GREEN}./dev-start.sh switch <branch> [--remote | --serverless[=oblt|security|es]]${NC}"
     exit 1
+  fi
+  if [[ "$use_remote" == true && -n "$SERVERLESS_TYPE" ]]; then
+    echo "${RED}Error:${NC} Cannot use both --remote and --serverless."
+    exit 1
+  fi
+  # Before touching anything: kibana-feat's own serverless ES (on FEAT_ES_PORT) is fine to replace
+  if [[ -n "$SERVERLESS_TYPE" ]]; then
+    ensure_no_other_serverless_es "$FEAT_ES_PORT" || exit 1
   fi
 
   local short_name worktree_dir
-  short_name=$(echo "$branch" | sed 's|.*/||')
+  short_name="${custom_name:-$(echo "$branch" | sed 's|.*/||')}"   # --name=<dir> overrides the branch-derived folder name
+  validate_worktree_name "$short_name" || exit 1
   worktree_dir="$WORKTREE_BASE/$short_name"
+  # Before stopping kibana-feat or removing anything: refuse a folder that belongs to another branch
+  check_reusable_worktree "$worktree_dir" "$branch" || exit 1
 
   echo ""
   echo "${BOLD}Switching kibana-feat → $branch${NC}"
@@ -1074,6 +1291,11 @@ cmd_switch() {
 
   if [[ -f "$STATE_FILE" ]]; then
     source "$STATE_FILE"
+    # Old feat was serverless → its Docker ES containers outlive the tmux session
+    # and would clash (fixed container names) with the next serverless start.
+    if [[ -n "${FEAT_DIR:-}" && -n "$(get_serverless_type "$FEAT_DIR")" ]]; then
+      remove_serverless_es_containers "$FEAT_ES_PORT"
+    fi
     if [[ -n "${FEAT_DIR:-}" && "$FEAT_DIR" != "$worktree_dir" && -d "$FEAT_DIR" ]]; then
       remove_fleet_containers "$FEAT_DIR"
       echo "${BLUE}→${NC} Removing old worktree at $FEAT_DIR..."
@@ -1099,7 +1321,9 @@ cmd_switch() {
     echo "${BLUE}→${NC} Worktree already exists at $worktree_dir, reusing."
   fi
 
-  if [[ "$use_remote" == true ]]; then
+  if [[ -n "$SERVERLESS_TYPE" ]]; then
+    generate_serverless_kibana_dev_yml "$worktree_dir" "$FEAT_KIBANA_PORT" "$FEAT_ES_PORT" "$SERVERLESS_TYPE"
+  elif [[ "$use_remote" == true ]]; then
     generate_remote_kibana_dev_yml "$worktree_dir" "$FEAT_KIBANA_PORT"
   else
     generate_kibana_dev_yml "$worktree_dir" "$FEAT_KIBANA_PORT" "$FEAT_ES_PORT"
@@ -1114,7 +1338,10 @@ cmd_switch() {
 
   echo ""
   echo "${GREEN}✓${NC} kibana-feat is now on ${BOLD}$branch${NC}"
-  if [[ "$use_remote" == true ]]; then
+  if [[ -n "$SERVERLESS_TYPE" ]]; then
+    echo "   Kibana  → http://localhost:${FEAT_KIBANA_PORT}  (auto-starts after serverless ES is ready)"
+    echo "   ES      → http://localhost:${FEAT_ES_PORT}  (serverless ${SERVERLESS_TYPE}, Docker)"
+  elif [[ "$use_remote" == true ]]; then
     local remote_host
     remote_host=$(grep -E "^ *hosts:" "$REMOTE_ES_CONFIG" 2>/dev/null | head -1 | sed 's|.*hosts: *||' | tr -d '"' | tr -d ' ')
     echo "   Kibana  → http://localhost:${FEAT_KIBANA_PORT}  (auto-starts — remote ES)"
@@ -1130,32 +1357,45 @@ cmd_switch() {
 }
 
 cmd_new() {
-  local branch="" mode="--lightweight" use_remote=false
+  local branch="" mode="--lightweight" use_remote=false SERVERLESS_TYPE="" custom_name=""
 
-  # Parse arguments: branch name, --full, --remote
+  # Parse arguments: branch name, --full, --remote, --serverless[=type], --name=<dir>
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --full)   mode="--full"; shift ;;
       --remote) use_remote=true; shift ;;
+      --name=*) custom_name="${1#--name=}"; shift ;;
+      --serverless|--serverless=*) parse_serverless_flag "$1" || exit 1; shift ;;
       *)        branch="$1"; shift ;;
     esac
   done
 
   if [[ -z "$branch" ]]; then
     echo "${RED}Error:${NC} Please provide a branch name."
-    echo "  Usage: ${GREEN}./dev-start.sh new <branch> [--full] [--remote]${NC}"
+    echo "  Usage: ${GREEN}./dev-start.sh new <branch> [--full] [--remote | --serverless[=oblt|security|es]]${NC}"
+    exit 1
+  fi
+  if [[ "$use_remote" == true && -n "$SERVERLESS_TYPE" ]]; then
+    echo "${RED}Error:${NC} Cannot use both --remote and --serverless."
     exit 1
   fi
 
   local session short_name worktree_dir
   session=$(branch_to_session "$branch")
-  short_name=$(echo "$branch" | sed 's|.*/||')
+  short_name="${custom_name:-$(echo "$branch" | sed 's|.*/||')}"   # --name=<dir> overrides the branch-derived folder name
+  validate_worktree_name "$short_name" || exit 1
   worktree_dir="$WORKTREE_BASE/$short_name"
+  check_reusable_worktree "$worktree_dir" "$branch" || exit 1
 
   if tmux has-session -t "$session" 2>/dev/null; then
     echo "${YELLOW}Session '$session' already exists. Attaching...${NC}"
     tmux_attach "$session"
     exit 0
+  fi
+
+  # A new session gets fresh ports, so ANY running serverless ES belongs to another session
+  if [[ -n "$SERVERLESS_TYPE" ]]; then
+    ensure_no_other_serverless_es "-" || exit 1
   fi
 
   # Auto-create branch from upstream main if it doesn't exist locally or on origin
@@ -1196,7 +1436,9 @@ cmd_new() {
   kibana_port=$(echo "$ports" | awk '{print $1}')
   es_port=$(echo "$ports" | awk '{print $2}')
 
-  if [[ "$use_remote" == true ]]; then
+  if [[ -n "$SERVERLESS_TYPE" ]]; then
+    generate_serverless_kibana_dev_yml "$worktree_dir" "$kibana_port" "$es_port" "$SERVERLESS_TYPE"
+  elif [[ "$use_remote" == true ]]; then
     generate_remote_kibana_dev_yml "$worktree_dir" "$kibana_port"
   elif [[ -f "$worktree_dir/config/kibana.dev.yml" ]]; then
     echo "${YELLOW}⚠${NC} kibana.dev.yml already exists — keeping existing config."
@@ -1204,7 +1446,7 @@ cmd_new() {
     local existing_k
     existing_k=$(grep -E "^ *port:" "$worktree_dir/config/kibana.dev.yml" 2>/dev/null | head -1 | awk '{print $2}')
     local existing_es
-    existing_es=$(grep -E "^ *- \"?http://localhost:" "$worktree_dir/config/kibana.dev.yml" 2>/dev/null | head -1 | sed 's|.*http://localhost:||' | tr -d ' "')
+    existing_es=$(grep -E "^ *- \"?https?://localhost:" "$worktree_dir/config/kibana.dev.yml" 2>/dev/null | head -1 | sed 's|.*://localhost:||' | tr -d ' "')
     [[ -n "$existing_k" ]] && kibana_port="$existing_k"
     [[ -n "$existing_es" ]] && es_port="$existing_es"
   else
@@ -1223,7 +1465,11 @@ cmd_new() {
 
   echo ""
   echo "${GREEN}✓${NC} Session '${BOLD}$session${NC}' ready"
-  if [[ "$use_remote" == true ]]; then
+  if [[ -n "$SERVERLESS_TYPE" ]]; then
+    echo "   Kibana  → http://localhost:${kibana_port}  (auto-starts after serverless ES is ready)"
+    echo "   ES      → http://localhost:${es_port}  (serverless ${SERVERLESS_TYPE}, Docker)"
+    echo "   ${YELLOW}Note:${NC} serverless ES uses fixed Docker container names — run only one serverless session at a time."
+  elif [[ "$use_remote" == true ]]; then
     local remote_host
     remote_host=$(grep -E "^ *hosts:" "$REMOTE_ES_CONFIG" 2>/dev/null | head -1 | sed 's|.*hosts: *||' | tr -d '"' | tr -d ' ')
     echo "   Kibana  → http://localhost:${kibana_port}  (auto-starts — remote ES)"
@@ -1278,7 +1524,10 @@ remove_fleet_containers() {
   command -v docker >/dev/null 2>&1 || return 0
   port=$(grep -E "^ *port:" "$dir/config/kibana.dev.yml" 2>/dev/null | head -1 | awk '{print $2}')
   [[ -z "$port" ]] && return 0
-  if docker rm -f "fleet-server-$port" "elastic-agent-$port" >/dev/null 2>&1; then
+  # Also the per-space agents (`run-data synthetics --space <id>` → elastic-agent-<id>-<port>)
+  local space_agents
+  space_agents=$(docker ps -a --format '{{.Names}}' 2>/dev/null | grep -E "^elastic-agent-[a-z0-9_-]+-${port}$")
+  if docker rm -f "fleet-server-$port" "elastic-agent-$port" ${(f)space_agents} >/dev/null 2>&1; then
     echo "${GREEN}✓${NC} Removed Fleet Server/Agent containers for :$port"
   fi
 }
@@ -1309,6 +1558,13 @@ cmd_kill() {
 
   if [[ -d "$worktree_dir" ]]; then
     remove_fleet_containers "$worktree_dir"
+    if [[ -n "$(get_serverless_type "$worktree_dir")" ]]; then
+      local kill_es_port
+      kill_es_port=$(grep -E "^ *- \"?https?://localhost:" "$worktree_dir/config/kibana.dev.yml" 2>/dev/null \
+        | head -1 | sed 's|.*://localhost:||' | tr -d ' "')
+      # No port readable → pass a value that can't match, so a running cluster is kept
+      remove_serverless_es_containers "${kill_es_port:-unknown}"
+    fi
     echo "${BLUE}→${NC} Removing worktree at $worktree_dir..."
     if ! git -C "$KIBANA_MAIN_DIR" worktree remove "$worktree_dir" --force 2>/dev/null; then
       echo "${YELLOW}⚠${NC} git worktree remove failed — force-deleting..."
@@ -1478,7 +1734,7 @@ recover_orphaned_sessions() {
     local kibana_port="" es_port="" use_remote=false
     if [[ -f "$wt_dir/config/kibana.dev.yml" ]]; then
       kibana_port=$(grep -E "^ *port:" "$wt_dir/config/kibana.dev.yml" 2>/dev/null | head -1 | awk '{print $2}')
-      es_port=$(grep -E "^ *- \"?http://localhost:" "$wt_dir/config/kibana.dev.yml" 2>/dev/null | head -1 | sed 's|.*http://localhost:||' | tr -d ' "')
+      es_port=$(grep -E "^ *- \"?https?://localhost:" "$wt_dir/config/kibana.dev.yml" 2>/dev/null | head -1 | sed 's|.*://localhost:||' | tr -d ' "')
       # Detect remote ES config (generated with --remote flag)
       if grep -q "# Remote ES" "$wt_dir/config/kibana.dev.yml" 2>/dev/null; then
         use_remote=true
@@ -1606,7 +1862,7 @@ cmd_restart() {
 
   local kibana_port es_port host data_folder is_remote
   kibana_port=$(grep -E "^ *port:" "$yml" 2>/dev/null | head -1 | awk '{print $2}')
-  es_port=$(grep -E "^ *- \"?http://localhost:" "$yml" 2>/dev/null | head -1 | sed 's|.*http://localhost:||' | tr -d ' "')
+  es_port=$(grep -E "^ *- \"?https?://localhost:" "$yml" 2>/dev/null | head -1 | sed 's|.*://localhost:||' | tr -d ' "')
   is_remote=false
 
   if [[ -z "$es_port" ]]; then
@@ -1673,8 +1929,15 @@ cmd_restart() {
     fi
   fi
 
+  # Serverless ES = Docker containers. Ctrl-C lets `es serverless` stop them cleanly;
+  # then remove any leftovers. Never lsof-kill the port (that's Docker's proxy).
+  if [[ -n "$(get_serverless_type "$dir")" ]]; then
+    echo "${BLUE}→${NC} Stopping serverless ES (Docker)..."
+    tmux send-keys -t "${session}:servers.0" C-c
+    sleep 5
+    remove_serverless_es_containers "$es_port"
   # Kill ES process by port (pane 0) — local only
-  if [[ "$is_remote" != true ]]; then
+  elif [[ "$is_remote" != true ]]; then
     echo "${BLUE}→${NC} Stopping ES (port $es_port)..."
     if lsof -ti :${es_port} &>/dev/null; then
       lsof -ti :${es_port} | xargs kill 2>/dev/null || true
@@ -1705,6 +1968,7 @@ cmd_restart() {
     kbn_start_cmd="KBN_EXTRA_ARGS=\"${KBN_EXTRA_ARGS} --no-watch\" $kbn_start_cmd"
     echo "${YELLOW}ℹ${NC}  Using --no-watch for this restart only (file watcher disabled)"
   fi
+  [[ "${SERVERLESS_TAKEOVER:-false}" == true ]] && kbn_start_cmd="SERVERLESS_TAKEOVER=true $kbn_start_cmd"
   tmux send-keys -t "${session}:servers.0" \
     "$kbn_start_cmd" \
     Enter
@@ -2442,7 +2706,7 @@ cmd_main() {
     if [[ -f "$FEAT_DIR/config/kibana.dev.yml" ]]; then
       local existing_k existing_es
       existing_k=$(grep -E "^ *port:" "$FEAT_DIR/config/kibana.dev.yml" 2>/dev/null | head -1 | awk '{print $2}')
-      existing_es=$(grep -E "^ *- \"?http://localhost:" "$FEAT_DIR/config/kibana.dev.yml" 2>/dev/null | head -1 | sed 's|.*http://localhost:||' | tr -d ' "')
+      existing_es=$(grep -E "^ *- \"?https?://localhost:" "$FEAT_DIR/config/kibana.dev.yml" 2>/dev/null | head -1 | sed 's|.*://localhost:||' | tr -d ' "')
       if { [[ -n "$existing_k" && "$existing_k" != "$FEAT_KIBANA_PORT" ]] || \
            [[ -n "$existing_es" && "$existing_es" != "$FEAT_ES_PORT" ]]; }; then
         echo "${YELLOW}⚠${NC} kibana.dev.yml has wrong ports (Kibana: $existing_k, ES: $existing_es) — regenerating..."

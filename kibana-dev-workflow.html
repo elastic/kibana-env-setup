@@ -785,7 +785,7 @@
     <div class="card-label">Design rationale</div>
     <p style="margin-bottom:12px"><strong style="color:var(--text-bright)">kibana-feat always runs on the default ports</strong> — Kibana <code style="color:var(--green)">:5601</code> and ES <code style="color:var(--green)">:9200</code> — because that's where most of your day-to-day development happens. No port memorization needed.</p>
     <p style="margin-bottom:12px"><strong style="color:var(--text-bright)">kibana-main is kept clean</strong> on <code style="color:var(--blue)">:5602</code> / <code style="color:var(--blue)">:9201</code>, reserved for checking the latest state of main without interfering with your feature work.</p>
-    <p style="margin-bottom:12px"><strong style="color:var(--text-bright)">Temporary sessions</strong> get ports auto-assigned from <code style="color:var(--yellow)">:5603+</code>. Spin up as many as you want — they never conflict with each other or with the permanent sessions.</p>
+    <p style="margin-bottom:12px"><strong style="color:var(--text-bright)">Temporary sessions</strong> get ports auto-assigned from <code style="color:var(--yellow)">:5604+</code>. Spin up as many as you want — they never conflict with each other or with the permanent sessions.</p>
     <p>When you finish a feature and move to a new one, run <span class="code-inline">~/dev-start.sh switch &lt;new-branch&gt;</span>. Your new feature branch will be set up in <code style="color:var(--green)">kibana-feat</code>, automatically configured on the default ports. You don't have to handle any of this yourself.</p>
   </div>
 
@@ -800,7 +800,7 @@
       <div class="session-windows">
         <div class="win-row"><span class="win-num">0</span><span class="win-name">servers</span><span class="win-panes">left: ES · right: Kibana</span></div>
         <div class="win-row"><span class="win-num">1</span><span class="win-name">cursor</span><span class="win-panes">left: cursor-agent · right: shell</span></div>
-        <div class="win-row"><span class="win-num">2</span><span class="win-name">scripts</span><span class="win-panes">left: run-data synthetics · right: run-data slo</span></div>
+        <div class="win-row"><span class="win-num">2</span><span class="win-name">scripts</span><span class="win-panes">left: run-data synthetics · middle: run-data slo · right: run-data apm</span></div>
         <div class="win-row"><span class="win-num">3</span><span class="win-name">git</span><span class="win-panes">single pane</span></div>
         <div class="win-row"><span class="win-num">4</span><span class="win-name">editor</span><span class="win-panes">vim, /etc/hosts, configs</span></div>
         <div class="win-row"><span class="win-num">5</span><span class="win-name">checks</span><span class="win-panes">eslint · type check · jest</span></div>
@@ -817,7 +817,7 @@
       <div class="session-windows">
         <div class="win-row"><span class="win-num">0</span><span class="win-name">servers</span><span class="win-panes">left: ES · right: Kibana</span></div>
         <div class="win-row"><span class="win-num">1</span><span class="win-name">cursor</span><span class="win-panes">left: cursor-agent · right: shell</span></div>
-        <div class="win-row"><span class="win-num">2</span><span class="win-name">scripts</span><span class="win-panes">left: run-data synthetics · right: run-data slo</span></div>
+        <div class="win-row"><span class="win-num">2</span><span class="win-name">scripts</span><span class="win-panes">left: run-data synthetics · middle: run-data slo · right: run-data apm</span></div>
         <div class="win-row"><span class="win-num">3</span><span class="win-name">git</span><span class="win-panes">single pane</span></div>
         <div class="win-row"><span class="win-num">4</span><span class="win-name">editor</span><span class="win-panes">vim, /etc/hosts, configs</span></div>
         <div class="win-row"><span class="win-num">5</span><span class="win-name">checks</span><span class="win-panes">eslint · type check · jest</span></div>
@@ -834,7 +834,7 @@
       <div class="session-windows">
         <div class="win-row"><span class="win-num">0</span><span class="win-name">servers</span><span class="win-panes">left: ES · right: Kibana</span></div>
         <div class="win-row"><span class="win-num">1</span><span class="win-name">cursor</span><span class="win-panes">left: cursor-agent · right: shell</span></div>
-        <div class="win-row"><span class="win-num">2</span><span class="win-name">scripts</span><span class="win-panes">left: run-data synthetics · right: run-data slo</span></div>
+        <div class="win-row"><span class="win-num">2</span><span class="win-name">scripts</span><span class="win-panes">left: run-data synthetics · middle: run-data slo · right: run-data apm</span></div>
         <div class="win-row"><span class="win-num">3</span><span class="win-name">git</span><span class="win-panes">single pane</span></div>
         <div class="win-row"><span class="win-num">4</span><span class="win-name">editor</span><span class="win-panes">single pane</span></div>
         <div style="padding:8px 0 2px">
@@ -986,17 +986,17 @@
       <span class="tree-connector">└──</span>
       <span class="tree-folder" style="color:var(--yellow)">slo-crash/</span>
       <span class="tree-note">← temporary worktree (created by new command)</span>
-      <span class="tree-port">:5603 / :9202</span>
+      <span class="tree-port">:5604 / :9203</span>
     </div>
     <div class="tree-line" style="padding-left:60px">
       <span class="tree-connector">├──</span>
       <span class="tree-file">config/kibana.dev.yml</span>
-      <span class="tree-note">auto-generated · port 5603</span>
+      <span class="tree-note">auto-generated · port 5604</span>
     </div>
     <div class="tree-line" style="padding-left:60px">
       <span class="tree-connector">└──</span>
       <span class="tree-file">.cursor/mcp.json</span>
-      <span class="tree-note">KIBANA_URL=http://localhost:5603</span>
+      <span class="tree-note">KIBANA_URL=http://localhost:5604</span>
     </div>
     <div class="tree-line" style="margin-top:10px">
       <span class="tree-connector">└──</span>
@@ -1015,7 +1015,7 @@
       <ul style="font-size:0.78rem">
         <li>kibana-main  →  Kibana :5602 · ES :9201</li>
         <li>kibana-feat  →  Kibana :5601 · ES :9200</li>
-        <li>kibana-&lt;branch&gt;  →  auto-assigned from :5603+  (created by new command)</li>
+        <li>kibana-&lt;branch&gt;  →  auto-assigned from :5604+  (created by new command)</li>
       </ul>
     </div>
   </div>
@@ -1128,7 +1128,7 @@ elasticsearch.password: "changeme"</pre>
       <div class="card-label">run-data.sh synthetics</div>
       <p style="font-size:0.78rem;margin-bottom:8px">Creates a synthetics private location with Fleet Server + Elastic Agent. <strong style="color:var(--text-bright)">Works on both local and remote ES.</strong></p>
       <p style="font-size:0.78rem">Uses the Kibana <code>synthetics_private_location.js</code> script which starts Fleet Server, enrolls an agent, and creates the private location. Credentials are passed via <code>--kibana-password</code> so it works with both local and remote ES.</p>
-      <p style="font-size:0.78rem;margin-top:8px"><strong style="color:var(--text-bright)">Multiple Kibanas:</strong> the Fleet Server host port is derived from the Kibana port (<code>8220 + port − 5601</code>, e.g. 5607 → 8226). Every instance gets its own <code>fleet-server-&lt;port&gt;</code> / <code>elastic-agent-&lt;port&gt;</code> containers that survive Docker restarts and are removed by <code>kill</code> / <code>switch</code> (<code>--legacy</code> falls back to the stock script). <code>dev-start.sh</code> writes the same port into <code>xpack.fleet.fleetServerHosts</code> in <code>kibana.dev.yml</code>; older worktrees still have <code>8220</code> and need it edited plus a Kibana restart.</p>
+      <p style="font-size:0.78rem;margin-top:8px"><strong style="color:var(--text-bright)">Multiple Kibanas:</strong> the Fleet Server host port is derived from the Kibana port (<code>8220 + port − 5601</code>, e.g. 5607 → 8226). Every instance gets its own <code>fleet-server-&lt;port&gt;</code> / <code>elastic-agent-&lt;port&gt;</code> containers that survive Docker restarts and are removed by <code>kill</code> / <code>switch</code> (<code>--legacy</code> falls back to the stock script). <code>dev-start.sh</code> writes the same port into <code>xpack.fleet.fleetServerHosts</code> in <code>kibana.dev.yml</code>; older worktrees still have <code>8220</code> and need it edited plus a Kibana restart. <code>run-data synthetics</code> detects this mismatch, aborts before starting containers and prints the exact fix (the Fleet API can't change a preconfigured host): edit the yml → <code>run-data synthetics reset</code> → restart Kibana → <code>run-data synthetics</code>.</p>
     </div>
   </div>
 
@@ -1361,7 +1361,9 @@ elasticsearch.password: "changeme"</pre>
       <div class="cmd-row"><span class="cmd-text" style="color:var(--green)">./dev-start.sh switch &lt;branch&gt; --remote</span><span class="cmd-desc">switch with remote ES (reads ~/.kibana-remote-es.yml)</span></div>
       <div class="cmd-row"><span class="cmd-text" style="color:var(--green)">./dev-start.sh new &lt;branch&gt;</span><span class="cmd-desc">spin up a temporary session for any branch (PR review, hotfix, testing)</span></div>
       <div class="cmd-row"><span class="cmd-text" style="color:var(--green)">./dev-start.sh new &lt;branch&gt; --remote</span><span class="cmd-desc">temporary session with remote ES</span></div>
+      <div class="cmd-row"><span class="cmd-text" style="color:var(--green)">./dev-start.sh switch|new &lt;branch&gt; --serverless[=oblt|security|es]</span><span class="cmd-desc">serverless build — Docker ES over HTTPS (<code>yarn es serverless</code>) + <code>yarn serverless-&lt;type&gt;</code>; one serverless session at a time — refuses if another session's serverless ES is running (<code>SERVERLESS_TAKEOVER=true</code> overrides and also stops the old session's Kibana) (passes <code>--uiam-ephemeral-token-expiration=PT5M</code> to work around a Kibana empty-default bug). Memory-heavy: <code>list</code> shows a memory summary and warns</span></div>
       <div class="cmd-row"><span class="cmd-text" style="color:var(--green)">./dev-start.sh new &lt;branch&gt; --full</span><span class="cmd-desc">create full session</span></div>
+      <div class="cmd-row"><span class="cmd-text" style="color:var(--green)">./dev-start.sh switch|new &lt;branch&gt; --name=&lt;dir&gt;</span><span class="cmd-desc">custom worktree folder name (letters, digits, . _ -); an existing folder is reused only if it's a worktree on that branch</span></div>
       <div class="cmd-row"><span class="cmd-text" style="color:var(--green)">./dev-start.sh kill &lt;branch&gt;</span><span class="cmd-desc">kill session + remove worktree</span></div>
       <div class="cmd-row"><span class="cmd-text" style="color:var(--green)">./dev-start.sh kill-all</span><span class="cmd-desc">kill all kibana-* sessions</span></div>
       <div class="cmd-row"><span class="cmd-text" style="color:var(--green)">./dev-start.sh recover</span><span class="cmd-desc">recreate tmux sessions for orphaned worktrees (auto-start ES + Kibana)</span></div>
@@ -1382,6 +1384,7 @@ elasticsearch.password: "changeme"</pre>
       <div class="cmd-group-header" style="color:var(--purple)">helper scripts</div>
       <div class="cmd-row"><span class="cmd-text" style="color:var(--purple)">run-data.sh slo</span><span class="cmd-desc">ingest SLO fake_stack data via data_forge.js — waits for Kibana, reads creds from config</span></div>
       <div class="cmd-row"><span class="cmd-text" style="color:var(--purple)">run-data.sh synthetics</span><span class="cmd-desc">create synthetics private location with Fleet Server + Agent (local ES via script, remote ES via Docker containers)</span></div>
+      <div class="cmd-row"><span class="cmd-text" style="color:var(--purple)">run-data.sh synthetics [monitors] --space &lt;id&gt;</span><span class="cmd-desc">same, in another Kibana space (created if missing) — private location + enrolled agent, or monitors; the extra agent reuses the instance's Fleet Server. <code>break</code>/<code>fix</code>/<code>heartbeat</code> accept it too; <code>fix agent-unenrolled</code> refuses a non-default space; <code>reset</code> ignores <code>--space</code>; <code>--legacy</code> is default-space only</span></div>
       <div class="cmd-row"><span class="cmd-text" style="color:var(--purple)">run-data.sh synthetics break &lt;scenario&gt;</span><span class="cmd-desc">inject a Synthetics failure scenario (agent-offline, revision-mismatch, zero-data, fleet-degraded, orphaned-data, policy-disabled, orphaned-policy, agent-unenrolled, service-disabled, all)</span></div>
       <div class="cmd-row"><span class="cmd-text" style="color:var(--purple)">run-data.sh synthetics fix &lt;scenario&gt;</span><span class="cmd-desc">restore from a failure scenario (same options as break, plus <code>all</code> for full restore)</span></div>
       <div class="cmd-row"><span class="cmd-text" style="color:var(--purple)">run-data.sh synthetics reset</span><span class="cmd-desc">wipe all Fleet + Synthetics state (monitors, locations, agents, agent records, policies, .fleet-* indices, API key, orphaned data) — restart Kibana after</span></div>
@@ -1406,7 +1409,7 @@ elasticsearch.password: "changeme"</pre>
       <div class="cmd-group-header" style="color:var(--yellow)">ports at a glance</div>
       <div class="cmd-row"><span class="cmd-text" style="color:var(--yellow)">kibana-main</span><span class="cmd-desc">Kibana :5602 · ES :9201</span></div>
       <div class="cmd-row"><span class="cmd-text" style="color:var(--yellow)">kibana-feat</span><span class="cmd-desc">Kibana :5601 · ES :9200</span></div>
-      <div class="cmd-row"><span class="cmd-text" style="color:var(--yellow)">kibana-&lt;branch&gt;</span><span class="cmd-desc">auto-assigned :5603+ · ES :9202+ — created by <strong>new</strong> command</span></div>
+      <div class="cmd-row"><span class="cmd-text" style="color:var(--yellow)">kibana-&lt;branch&gt;</span><span class="cmd-desc">auto-assigned :5604+ · ES :9203+ — created by <strong>new</strong> command</span></div>
     </div>
 
     <div class="cmd-group">
@@ -1462,7 +1465,7 @@ elasticsearch.password: "changeme"</pre>
       <li><strong><code>kibana.dev.yml</code> not regenerated on <code>new</code></strong> — if a worktree already has the file with wrong ports, the script skips it. Run <code>dev-start.sh list</code> to see port mismatch warnings, then delete the file and re-run.</li>
       <li><strong>Sessions lost on Mac reboot</strong> — tmux survives terminal close but not reboots. Run <code>~/dev-start.sh</code> each morning to recreate. Consider tmux-resurrect for auto-restore.</li>
       <li><strong>ES trigger string may be outdated</strong> — <code>kbn-start.sh</code> watches for a specific string in the ES log to know when to fire Kibana. If ES version changes and the string changes, auto-start won't fire. Check <code>/tmp/es-*.log</code> if Kibana never starts.</li>
-      <li><strong>Port mismatch after <code>new</code> → <code>switch</code></strong> — if you ran <code>new</code> on a branch and then <code>switch</code> to the same branch, <code>kibana.dev.yml</code> will have the temporary port (5603+) not the feat port (5601). Delete and rerun <code>switch</code>.</li>
+      <li><strong>Port mismatch after <code>new</code> → <code>switch</code></strong> — if you ran <code>new</code> on a branch and then <code>switch</code> to the same branch, <code>kibana.dev.yml</code> will have the temporary port (5604+) not the feat port (5601). Delete and rerun <code>switch</code>.</li>
       <li><strong>Remote ES: version mismatch</strong> — after a Kibana minor version bump (e.g. 9.4→9.5), the remote ES cluster may be on the old version. Run <code>~/dev-start.sh renew</code> — it detects the mismatch and offers to destroy+replace the cluster (or create a second one if hotfix sessions still use it).</li>
       <li><strong>Remote ES: <code>kibana_system_user</code> can't write data</strong> — the oblt-cli service account doesn't have permissions to write to data indices. <code>run-data.sh</code> automatically uses the <code>elastic</code> superuser (same password) for ingestion. If you get 401 errors with data_forge, check that the <code>elastic</code> user has the same password as configured in your yml.</li>
       <li><strong>encryptedSavedObjects errors with remote ES</strong> — expected when connecting to a remote cluster. Alerts created by a different Kibana instance were encrypted with a different key. These errors are harmless and don't affect new rules you create locally.</li>
