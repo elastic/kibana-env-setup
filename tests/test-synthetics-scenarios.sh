@@ -48,6 +48,17 @@ NVMEOF
 }
 
 
+# Minimal curl mock for the routing/help tests: `run-data synthetics` first waits for
+# Kibana (/api/status → 200). Without this, those tests hung unless a real Kibana happened
+# to be up on :5601 (and then talked to it). Later sections replace it with richer mocks.
+mkdir -p "$TEST_DIR/bin"
+cat > "$TEST_DIR/bin/curl" <<'MOCKEOF'
+#!/usr/bin/env bash
+[[ "$*" == *"api/status"* ]] && { echo -n "200"; exit 0; }
+echo "{}"
+MOCKEOF
+chmod +x "$TEST_DIR/bin/curl"
+
 # ══════════════════════════════════════════════════════════
 #  SUBCOMMAND ROUTING
 # ══════════════════════════════════════════════════════════

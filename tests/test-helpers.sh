@@ -13,6 +13,12 @@ _YELLOW=$'\033[1;33m'
 _BOLD=$'\033[1m'
 _NC=$'\033[0m'
 
+# ── Non-interactive ───────────────────────────────────────
+# Tests must never wait for input: functions under test may prompt (e.g. cmd_renew →
+# offer_cluster_create runs `read`), which would hang the suite with no visible question.
+# With stdin at /dev/null, `read` gets EOF and the "no answer" path runs instead.
+exec < /dev/null
+
 # ── Counters ──────────────────────────────────────────────
 _TESTS_RUN=0
 _TESTS_PASSED=0
@@ -104,6 +110,17 @@ assert_file_exists() {
 assert_file_contains() {
   local file="$1" pattern="$2" msg="${3:-expected file to contain '$2'}"
   if grep -qE "$pattern" "$file" 2>/dev/null; then
+    pass
+  else
+    fail "$msg"
+  fi
+}
+
+# assert_file_contains_literal <file> <text> [message]
+# Exact text (grep -F) — use for code snippets with $, {, |, ( … that -E would treat as regex.
+assert_file_contains_literal() {
+  local file="$1" text="$2" msg="${3:-expected file to contain '$2'}"
+  if grep -qF -- "$text" "$file" 2>/dev/null; then
     pass
   else
     fail "$msg"
