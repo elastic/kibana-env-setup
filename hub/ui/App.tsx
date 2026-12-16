@@ -273,7 +273,13 @@ export function App() {
   const setupAgent = () =>
     withBusy('agentBuilder', async () => {
       if (!current) return;
-      setAgentSetup(await api.setupAgentBuilder(current.name));
+      const result = await api.setupAgentBuilder(current.name);
+      setAgentSetup(result);
+      toast(
+        'Agent is up to date',
+        'success',
+        `${result.tools.attached} tools attached (${result.tools.created} new), connector ${result.connector.action}, agent ${result.agent.action}.`,
+      );
     });
 
   /** Both SLO sets, then the Kibana chat. Each step reuses what is already running or set up. */
