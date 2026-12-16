@@ -1,5 +1,5 @@
 # Shareable Kibana dev config template (safe to commit — no secrets).
-# Copy to `kibana.dev.yml.template` locally; dev-start.sh substitutes the
+# Copy to `config/kibana.dev.yml.template` locally; dev-start.sh substitutes the
 # __KIBANA_PORT__ / __ES_PORT__ placeholders. Keep secrets (e.g. preconfigured
 # connector apiKeys) only in your local copy, never in this .example.
 server:

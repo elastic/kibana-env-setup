@@ -9,14 +9,18 @@
 # ============================================================
 
 # ── Paths ────────────────────────────────────────────────
+# The folder the three paths below default to. Change this one line
+# to move all of them, or set any of them on its own.
+# DEV_ROOT="$HOME/Documents/Development"
+
 # Where your Kibana repo is cloned
-# KIBANA_MAIN_DIR="$HOME/Documents/Development/kibana"
+# KIBANA_MAIN_DIR="$DEV_ROOT/kibana"
 
 # Where git worktrees are created (one per feature branch)
-# WORKTREE_BASE="$HOME/Documents/Development/worktrees"
+# WORKTREE_BASE="$DEV_ROOT/worktrees"
 
 # Where ES stores its data (outside the repo to avoid git noise)
-# ES_DATA_BASE="$HOME/Documents/Development/es_data"
+# ES_DATA_BASE="$DEV_ROOT/es_data"
 
 # ── Ports ────────────────────────────────────────────────
 # kibana-main — permanent session, always running on main branch
@@ -31,8 +35,14 @@
 # HOTFIX_KIBANA_PORT_START=5603
 # HOTFIX_ES_PORT_START=9202
 
+# ── Sessions ─────────────────────────────────────────────
+# Also start kibana-main (a second Kibana + ES) with plain ./dev-start.sh. Default: false.
+# START_MAIN=true
+
 # ── Hosts ────────────────────────────────────────────────
-# Custom hostnames (must be in /etc/hosts → 127.0.0.1)
+# Kibana host names. Default: localhost (nothing to set up). Custom names must be in
+# /etc/hosts → 127.0.0.1, for example:
+#   echo "127.0.0.1 kibana-main.local kibana-feat.local" | sudo tee -a /etc/hosts
 # MAIN_HOST="kibana-main.local"
 # FEAT_HOST="kibana-feat.local"
 

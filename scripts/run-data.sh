@@ -5,6 +5,7 @@
 #  USAGE:
 #    run-data slo [good|bad|mixed]            → ingest SLO fake_stack data (default: good)
 #    run-data apm [scenario]                  → live APM data via synthtrace (default: simple_trace)
+#    run-data tbs [save|status]               → save the starter tail-based sampling config (needs the TBS routes + flag) / show it
 #    run-data synthetics --legacy             → same, but via the stock Kibana script (fallback; --rm containers, port 8220)
 #    run-data synthetics                     → create synthetics private location
 #    run-data synthetics monitors            → create ~40 monitors + mock data (idempotent, uses existing locations)
@@ -28,7 +29,7 @@
 # ── Guard: must be inside a Kibana repo ───────────────────
 if [[ ! -f ".nvmrc" ]] || [[ ! -f "package.json" ]]; then
   echo "❌  Must be run from a Kibana repo directory (worktree or main checkout)."
-  echo "    e.g. cd ~/Documents/Development/worktrees/<branch>"
+  echo "    e.g. cd <worktrees-dir>/<branch>   (WORKTREE_BASE in ~/.kibana-dev.conf)"
   exit 1
 fi
 
@@ -70,8 +71,10 @@ if [[ "$ES_HOST" != *"localhost"* && "$ES_HOST" != *"127.0.0.1"* ]]; then
   IS_REMOTE=true
 fi
 
-# Local serverless ES is HTTPS with a self-signed dev cert → Node scripts (data_forge,
-# synthtrace) must skip TLS verification. Local hosts only; remote clusters keep it on.
+# Local serverless ES is HTTPS with a self-signed dev cert → synthtrace must skip TLS
+# verification. Local hosts only; remote clusters keep it on. Not for data_forge: it loads
+# Kibana's dev CA itself, and Kibana's setup_node_env/exit_on_warning.js exits on the
+# warning this variable triggers ("Terminating process..." right after the first ES call).
 NODE_TLS_ENV=()
 [[ "$ES_HOST" == https://localhost* || "$ES_HOST" == https://127.0.0.1* ]] && NODE_TLS_ENV=(NODE_TLS_REJECT_UNAUTHORIZED=0)
 
@@ -163,11 +166,12 @@ case "$1" in
       exit 1
     fi
     echo "📊  SLO data template: $template"
-    env "${NODE_TLS_ENV[@]}" node x-pack/scripts/data_forge.js \
+    node x-pack/scripts/data_forge.js \
       --events-per-cycle "$epc" \
       --lookback now-1d \
       --dataset fake_stack \
       --event-template "$template" \
+      --scenario "$template" \
       --payload-size "$payload" \
       --concurrency "$conc" \
       --kibana-url "http://localhost:${KIBANA_PORT}" \
@@ -195,6 +199,128 @@ case "$1" in
     env "${NODE_TLS_ENV[@]}" node scripts/synthtrace "$scenario" --live \
       --target="$es_target" \
       --kibana="$kbn_target"
+    ;;
+
+  tbs)
+    # Tail-based sampling settings (internal Kibana API, behind the apm.managedTailSamplingEnabled flag).
+    #   run-data tbs                          → save the starter config and enable sampling (re-run safe)
+    #   run-data tbs status                   → show what is saved
+    #   run-data tbs break control-api-failed → make the (local, mock) control API fail, save again: policyState "failed"
+    #   run-data tbs fix control-api-failed   → make it work again, save again: policyState "synced"
+    # The control API behind it is still a mock: nothing reaches a collector. break and fix need the
+    # local control API switch (POST /internal/tail_sampling/_local_control_api/<ok|fail|slow>).
+    wait_for_kibana
+    local TBS_URL="http://localhost:${KIBANA_PORT}/internal/tail_sampling"
+    local TBS_AUTH="${DATA_USERNAME}:${DATA_PASSWORD}"
+    local TBS_ACTION="${2:-save}"
+
+    # _tbs_call <method> [json body] [path suffix]: prints the body, then the HTTP code on the last line.
+    _tbs_call() {
+      local method="$1" body="$2" suffix="$3"
+      curl -s -w '\n%{http_code}' -X "$method" "${TBS_URL}${suffix}" \
+        -H "kbn-xsrf: true" -H "x-elastic-internal-origin: Kibana" -H "Content-Type: application/json" \
+        -u "$TBS_AUTH" --max-time 30 ${body:+-d "$body"}
+    }
+    _tbs_fail() {
+      echo "❌  $1"
+      exit 1
+    }
+
+    local tbs_get tbs_code tbs_body
+    tbs_get=$(_tbs_call GET)
+    tbs_code="${tbs_get##*$'\n'}"
+    tbs_body="${tbs_get%$'\n'*}"
+    if [[ "$tbs_code" == "404" ]]; then
+      _tbs_fail "Tail-based sampling is not available (HTTP 404). Check that this worktree has the tail-sampling routes (elastic/kibana PR 309301) and that config/kibana.dev.yml sets:
+    feature_flags.overrides:
+      apm.managedTailSamplingEnabled: true"
+    fi
+    [[ "$tbs_code" == "200" ]] || _tbs_fail "Could not read the tail-sampling settings (HTTP $tbs_code): $tbs_body"
+
+    # _tbs_save: save the starter config from the settings just read in $tbs_body. Sets $tbs_saved to
+    # the response body; stops with a message when Kibana refuses.
+    local tbs_saved
+    _tbs_save() {
+        local tbs_payload tbs_put tbs_put_code
+        # Send the stored version back when a config exists, or Kibana rejects the save as a conflict.
+        tbs_payload=$(TBS_BODY="$tbs_body" python3 -c '
+import json, os
+current = json.loads(os.environ["TBS_BODY"])
+body = {
+    "processor": "tail_sampling",
+    "config": {"policies": [
+        {"name": "keep-errors", "type": "status_code", "status_code": {"status_codes": ["ERROR"]}},
+        {"name": "keep-slow", "type": "latency", "latency": {"threshold_ms": 2000}},
+        {"name": "sample-the-rest", "type": "probabilistic", "probabilistic": {"sampling_percentage": 10}},
+    ]},
+}
+if current.get("saved") and current.get("version"):
+    body["version"] = current["version"]
+print(json.dumps(body))
+') || _tbs_fail "Could not build the tail-sampling config (is python3 installed?)."
+        tbs_put=$(_tbs_call PUT "$tbs_payload")
+        tbs_put_code="${tbs_put##*$'\n'}"
+        [[ "$tbs_put_code" == "200" ]] || _tbs_fail "Saving the tail-sampling config failed (HTTP $tbs_put_code): ${tbs_put%$'\n'*}"
+        tbs_saved="${tbs_put%$'\n'*}"
+    }
+    # _tbs_policy_state: the policyState in $tbs_saved
+    _tbs_policy_state() {
+      TBS_BODY="$tbs_saved" python3 -c '
+import json, os
+r = json.loads(os.environ["TBS_BODY"])
+print(r.get("policyState"))
+'
+    }
+    # _tbs_simulate <ok|fail|slow>: switch the local control API (404 = no switch in this Kibana)
+    _tbs_simulate() {
+      local out code
+      out=$(_tbs_call POST "" "/_local_control_api/$1")
+      code="${out##*$'\n'}"
+      if [[ "$code" == "404" ]]; then
+        _tbs_fail "This Kibana has no local control API switch (HTTP 404). Break and fix need the _local_control_api routes of the tail-sampling PR (elastic/kibana 309301), Kibana running in dev mode, and a local, not a real, control API."
+      fi
+      [[ "$code" == "200" ]] || _tbs_fail "Could not switch the local control API to $1 (HTTP $code): ${out%$'\n'*}"
+    }
+
+    case "$TBS_ACTION" in
+      save)
+        _tbs_save
+        echo "✅  Tail-based sampling is on: keep errors, keep traces over 2 s, sample 10% of the rest."
+        TBS_BODY="$tbs_saved" python3 -c '
+import json, os
+r = json.loads(os.environ["TBS_BODY"])
+print("    policyState:", r.get("policyState"), "| policies:", len(r["config"]["policies"]))
+'
+        ;;
+      break|fix)
+        [[ "$3" == "control-api-failed" ]] || _tbs_fail "Unknown tail-sampling scenario '$3'. Use: control-api-failed"
+        if [[ "$TBS_ACTION" == "break" ]]; then
+          _tbs_simulate fail
+          _tbs_save
+          echo "💥  The control API is failing. The config is saved, policyState is now: $(_tbs_policy_state)"
+        else
+          _tbs_simulate ok
+          _tbs_save
+          echo "🩹  The control API works again. policyState is now: $(_tbs_policy_state)"
+        fi
+        ;;
+      status)
+        TBS_BODY="$tbs_body" python3 -c '
+import json, os
+r = json.loads(os.environ["TBS_BODY"])
+if not r.get("saved"):
+    print("No tail-sampling config saved yet. Run: run-data tbs")
+else:
+    print("enabled:", r["enabled"], "| policyState:", r.get("policyState"), "| updatedBy:", r.get("updatedBy"))
+    for p in r["config"]["policies"]:
+        print("  -", p["name"], "(" + p["type"] + ")")
+'
+        ;;
+      *)
+        echo "Usage: run-data tbs [save|status|break control-api-failed|fix control-api-failed]"
+        exit 1
+        ;;
+    esac
     ;;
 
   synthetics)
@@ -230,20 +356,6 @@ case "$1" in
 
     # ── Helpers for synthetics break/fix ──────────────────────
 
-    _synth_extract() {
-      echo "$1" | python3 -c "
-import sys, json
-try:
-    data = json.load(sys.stdin)
-    items = $2
-    for item in items:
-        val = item.get('$3', '')
-        if val:
-            print(val)
-except: pass
-" 2>/dev/null
-    }
-
     # Helper: run a command with a hard timeout (macOS has no `timeout` by default).
     # A wedged container/daemon can make docker calls hang forever; this kills the client call.
     _rd_timeout() {
@@ -260,69 +372,24 @@ except: pass
       return $rc
     }
 
-    _synth_find_agent() {
-      curl -s "$KIBANA_URL/api/fleet/agents?perPage=100" \
-        -H "kbn-xsrf: true" -u "$AUTH" 2>/dev/null | python3 -c "
-import sys, json
-data = json.load(sys.stdin)
-for a in data.get('items', []):
-    if a.get('policy_id') != 'fleet-server-policy':
-        print(a['id']); break
-" 2>/dev/null
-    }
-
-    _synth_find_private_location() {
-      curl -s "$KIBANA_URL/api/synthetics/private_locations" \
-        -H "kbn-xsrf: true" -H "elastic-api-version: 2023-10-31" \
-        -u "$AUTH" 2>/dev/null | python3 -c "
-import sys, json
-data = json.load(sys.stdin)
-locs = data if isinstance(data, list) else []
-for loc in locs:
-    if not loc.get('isServiceManaged', True):
-        print(loc['id']); break
-" 2>/dev/null
-    }
-
     _synth_find_agent_container() {
-      # Find the synthetics agent container (not Fleet Server)
-      docker ps -a --format '{{.ID}} {{.Names}} {{.Image}}' 2>/dev/null | while read cid cname cimg; do
-        if [[ "$cname" != *"fleet"* && "$cname" != *"Fleet"* ]] && \
-           [[ "$cimg" == *"elastic-agent"* || "$cname" == *"elastic-agent"* ]]; then
-          echo "$cid"; return
-        fi
-      done
+      # Find THIS instance's synthetics agent container (not Fleet Server, not another worktree's).
+      # Containers are named elastic-agent-<kibanaPort> (or elastic-agent-<space>-<kibanaPort>).
+      # $1 = "exited" to only list stopped ones; otherwise running ones are preferred.
+      local filter=()
+      [[ "$1" == "exited" ]] && filter=(--filter "status=exited")
+      docker ps -a "${filter[@]}" --format '{{.ID}} {{.Names}} {{.State}}' 2>/dev/null | \
+        awk -v port="$KIBANA_PORT" '
+          $2 ~ /^elastic-agent-/ && $2 !~ /fleet/ && $2 ~ ("-" port "$") {
+            print ($3 == "running" ? "0 " : "1 ") $1
+          }' | sort | awk -v all="$1" 'all == "exited" || NR == 1 {print $2}'
     }
 
     _synth_find_fleet_container() {
-      docker ps -a --format '{{.ID}} {{.Names}}' 2>/dev/null | while read cid cname; do
-        if [[ "$cname" == *"fleet-server"* || "$cname" == *"fleet_server"* ]]; then
-          echo "$cid"; return
-        fi
-      done
-    }
-
-    _synth_find_package_policy() {
-      curl -s "$KIBANA_URL/api/fleet/package_policies?kuery=fleet-package-policies.package.name:synthetics&perPage=10" \
-        -H "kbn-xsrf: true" -u "$AUTH" 2>/dev/null | python3 -c "
-import sys, json
-data = json.load(sys.stdin)
-items = data.get('items', [])
-if items: print(items[0]['id'])
-" 2>/dev/null
-    }
-
-    _synth_find_private_monitor() {
-      curl -s "$KIBANA_URL/api/synthetics/monitors?perPage=100" \
-        -H "kbn-xsrf: true" -H "elastic-api-version: 2023-10-31" \
-        -u "$AUTH" 2>/dev/null | python3 -c "
-import sys, json
-data = json.load(sys.stdin)
-for m in data.get('monitors', []):
-    for loc in m.get('locations', []):
-        if not loc.get('isServiceManaged', True):
-            print(m['config_id']); exit()
-" 2>/dev/null
+      # THIS instance's Fleet Server only: fleet-server-<kibanaPort>. $1 = "exited" for a stopped one.
+      local filter=()
+      [[ "$1" == "exited" ]] && filter=(--filter "status=exited")
+      docker ps -a "${filter[@]}" --filter "name=^/?fleet-server-${KIBANA_PORT}$" --format '{{.ID}}' 2>/dev/null | head -1
     }
 
     # ============================================================
@@ -346,224 +413,24 @@ for m in data.get('monitors', []):
           echo "   Restore: run-data synthetics fix agent-offline"
           ;;
 
-        revision-mismatch)
-          echo "💥  Scenario: Policy Revision Mismatch"
-          local cid
-          cid=$(_synth_find_agent_container)
-          if [[ -z "$cid" ]]; then
-            echo "   ❌ No synthetics agent container found."
-            return 1
-          fi
-          echo "   Step 1: Stopping agent container $cid..."
-          docker stop "$cid"
-
-          local loc_id
-          loc_id=$(_synth_find_private_location)
-          if [[ -z "$loc_id" ]]; then
-            echo "   ❌ No private location found. Run 'run-data synthetics' first."
-            return 1
-          fi
-          echo "   Step 2: Creating monitor to bump policy revision..."
-          local resp
-          resp=$(curl -s -X POST "$KIBANA_URL/api/synthetics/monitors" \
-            -H "kbn-xsrf: true" -H "elastic-api-version: 2023-10-31" \
-            -H "Content-Type: application/json" -u "$AUTH" \
-            -d '{
-              "type": "http",
-              "name": "[BREAK] revision-mismatch probe",
-              "urls": "https://example.com",
-              "schedule": { "number": "10", "unit": "m" },
-              "locations": [{ "id": "'"$loc_id"'", "isServiceManaged": false }]
-            }' 2>/dev/null)
-          local new_id
-          new_id=$(echo "$resp" | python3 -c "import sys,json; print(json.load(sys.stdin).get('id',''))" 2>/dev/null)
-          if [[ -n "$new_id" ]]; then
-            echo "   ✅ Monitor $new_id created. Agent stopped on old policy revision → mismatch."
-          else
-            echo "   ❌ Failed to create monitor: $resp"
-          fi
-          echo "   Restore: run-data synthetics fix revision-mismatch"
-          ;;
-
-        zero-data)
-          echo "💥  Scenario: Private Location Monitor with Zero Check Results"
-          local cid
-          cid=$(_synth_find_agent_container)
-          if [[ -n "$cid" ]]; then
-            echo "   Stopping agent to prevent data collection..."
-            docker stop "$cid"
-          fi
-          local loc_id
-          loc_id=$(_synth_find_private_location)
-          if [[ -z "$loc_id" ]]; then
-            echo "   ❌ No private location found. Run 'run-data synthetics' first."
-            return 1
-          fi
-          echo "   Creating monitor on private location (agent down → zero data)..."
-          local resp
-          resp=$(curl -s -X POST "$KIBANA_URL/api/synthetics/monitors" \
-            -H "kbn-xsrf: true" -H "elastic-api-version: 2023-10-31" \
-            -H "Content-Type: application/json" -u "$AUTH" \
-            -d '{
-              "type": "browser",
-              "name": "[BREAK] zero-data monitor",
-              "urls": "https://elastic.co",
-              "schedule": { "number": "10", "unit": "m" },
-              "locations": [{ "id": "'"$loc_id"'", "isServiceManaged": false }]
-            }' 2>/dev/null)
-          local new_id
-          new_id=$(echo "$resp" | python3 -c "import sys,json; print(json.load(sys.stdin).get('id',''))" 2>/dev/null)
-          if [[ -n "$new_id" ]]; then
-            echo "   ✅ Monitor $new_id created with no agent to run it → zero check results."
-          else
-            echo "   ❌ Failed to create monitor: $resp"
-          fi
-          echo "   Restore: run-data synthetics fix zero-data"
-          ;;
-
         fleet-degraded)
           echo "💥  Scenario: Fleet Server Degraded"
           local cid
           cid=$(_synth_find_fleet_container)
           if [[ -z "$cid" ]]; then
-            echo "   ❌ No Fleet Server container found."
+            echo "   ❌ No Fleet Server container for this instance (fleet-server-${KIBANA_PORT}). Run: run-data synthetics"
             return 1
           fi
           echo "   Stopping Fleet Server container $cid..."
           docker stop "$cid"
-          echo "   ✅ Fleet Server stopped. Agent will show DEGRADED/OFFLINE."
+          echo "   ✅ Fleet Server stopped. Fleet marks it and the agent Offline after ~5 min."
           echo "   Restore: run-data synthetics fix fleet-degraded"
-          ;;
-
-        orphaned-data)
-          echo "💥  Scenario: Orphaned Monitor Data in ES"
-          echo "   Creating temporary monitor on public location..."
-          local resp
-          resp=$(curl -s -X POST "$KIBANA_URL/api/synthetics/monitors" \
-            -H "kbn-xsrf: true" -H "elastic-api-version: 2023-10-31" \
-            -H "Content-Type: application/json" -u "$AUTH" \
-            -d '{
-              "type": "browser",
-              "name": "[BREAK] orphan-data monitor",
-              "urls": "https://google.com",
-              "schedule": { "number": "3", "unit": "m" },
-              "locations": [{ "id": "us_central_qa", "label": "US Central QA", "isServiceManaged": true }]
-            }' 2>/dev/null)
-          local new_id
-          new_id=$(echo "$resp" | python3 -c "import sys,json; print(json.load(sys.stdin).get('id',''))" 2>/dev/null)
-          if [[ -z "$new_id" ]]; then
-            echo "   ❌ Failed to create monitor: $resp"
-            return 1
-          fi
-          echo "   Monitor $new_id created. Waiting 3 minutes for data..."
-          local elapsed=0
-          while [[ $elapsed -lt 180 ]]; do
-            sleep 30
-            elapsed=$((elapsed + 30))
-            echo "   ⏳ ${elapsed}s / 180s..."
-          done
-          echo "   Deleting monitor (data stays in ES)..."
-          curl -s -X DELETE "$KIBANA_URL/api/synthetics/monitors/$new_id" \
-            -H "kbn-xsrf: true" -H "elastic-api-version: 2023-10-31" \
-            -u "$AUTH" > /dev/null 2>&1
-          echo "   ✅ Monitor deleted. Orphaned data remains for monitor.id=$new_id."
-          echo "   Restore: run-data synthetics fix orphaned-data"
-          ;;
-
-        policy-disabled)
-          echo "💥  Scenario: Package Policy Disabled (Monitor-Fleet Desync)"
-          local pp_id
-          pp_id=$(_synth_find_package_policy)
-          if [[ -z "$pp_id" ]]; then
-            echo "   ❌ No synthetics package policies found."
-            return 1
-          fi
-          echo "   Disabling package policy $pp_id via Fleet API..."
-          local pp_body
-          pp_body=$(curl -s "$KIBANA_URL/api/fleet/package_policies/$pp_id" \
-            -H "kbn-xsrf: true" -u "$AUTH" 2>/dev/null | python3 -c "
-import sys, json
-data = json.load(sys.stdin)
-item = data.get('item', data)
-item['enabled'] = False
-for k in ['revision', 'created_at', 'created_by', 'updated_at', 'updated_by',
-           'version', 'spaceIds', 'elasticsearch']:
-    item.pop(k, None)
-json.dump(item, sys.stdout)
-" 2>/dev/null)
-          if [[ -z "$pp_body" ]]; then
-            echo "   ❌ Failed to fetch package policy."
-            return 1
-          fi
-          local put_resp
-          put_resp=$(curl -s -X PUT "$KIBANA_URL/api/fleet/package_policies/$pp_id" \
-            -H "kbn-xsrf: true" -H "Content-Type: application/json" \
-            -H "elastic-api-version: 2023-10-31" \
-            -u "$AUTH" -d "$pp_body" 2>/dev/null)
-          if echo "$put_resp" | python3 -c "import sys,json; d=json.load(sys.stdin); assert 'item' in d" 2>/dev/null; then
-            echo "   ✅ Package policy $pp_id disabled. Monitor still shows enabled in Kibana."
-          else
-            echo "   ❌ Failed to disable: $(echo "$put_resp" | head -3)"
-          fi
-          echo "   Restore: run-data synthetics fix policy-disabled"
-          ;;
-
-        orphaned-policy)
-          echo "💥  Scenario: Orphaned Package Policy"
-          local monitor_id
-          monitor_id=$(_synth_find_private_monitor)
-          if [[ -z "$monitor_id" ]]; then
-            echo "   ❌ No private location monitors found."
-            return 1
-          fi
-          echo "   Deleting monitor SO from ES (bypassing Fleet cleanup)..."
-          local del_resp
-          del_resp=$(curl -s -X POST \
-            "$KIBANA_URL/api/console/proxy?path=.kibana*%2F_delete_by_query&method=POST" \
-            -H "kbn-xsrf: true" -H "Content-Type: application/json" \
-            -u "$AUTH" \
-            -d '{"query":{"bool":{"should":[
-              {"term":{"synthetics-monitor.config_id":"'"$monitor_id"'"}},
-              {"term":{"synthetics-monitor-multi-space.config_id":"'"$monitor_id"'"}}
-            ]}}}' 2>/dev/null)
-          local deleted
-          deleted=$(echo "$del_resp" | python3 -c "import sys,json; print(json.load(sys.stdin).get('deleted',0))" 2>/dev/null)
-          echo "   Deleted $deleted SO doc(s) for monitor $monitor_id."
-          echo "   ✅ Package policy remains in Fleet but monitor is gone → orphaned."
-          echo "   Restore: run-data synthetics fix orphaned-policy"
-          ;;
-
-        agent-unenrolled)
-          echo "💥  Scenario: Agent Unenrolled (Monitors Still Configured)"
-          local agent_id
-          agent_id=$(_synth_find_agent)
-          if [[ -z "$agent_id" ]]; then
-            echo "   ❌ No synthetics agent found."
-            return 1
-          fi
-          echo "   Force-unenrolling agent $agent_id..."
-          curl -s -X POST "$KIBANA_URL/api/fleet/agents/$agent_id/unenroll" \
-            -H "kbn-xsrf: true" -H "Content-Type: application/json" \
-            -H "elastic-api-version: 2023-10-31" \
-            -u "$AUTH" -d '{"force":true,"revoke":true}' > /dev/null 2>&1
-          echo "   ✅ Agent unenrolled. Private location has 0 agents but monitors still exist."
-          echo "   Restore: run-data synthetics fix agent-unenrolled"
-          ;;
-
-        service-disabled)
-          echo "💥  Scenario: Synthetics Service Disabled"
-          echo "   Disabling Synthetics service (invalidates API key)..."
-          curl -s -X DELETE "$KIBANA_URL/internal/synthetics/service/enablement" \
-            -H "kbn-xsrf: true" -u "$AUTH" > /dev/null 2>&1
-          echo "   ✅ Synthetics service disabled. Public location monitors stop syncing."
-          echo "   Restore: run-data synthetics fix service-disabled"
           ;;
 
         all)
           echo "💥💥💥  CHAOS MODE — triggering all failure scenarios"
           echo ""
-          for s in agent-offline revision-mismatch zero-data fleet-degraded orphaned-data \
-                   policy-disabled orphaned-policy agent-unenrolled service-disabled; do
+          for s in agent-offline fleet-degraded; do
             echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
             _synth_break "$s"
             echo ""
@@ -574,14 +441,7 @@ json.dump(item, sys.stdout)
         help|*)
           echo "Available break scenarios:"
           echo "  agent-offline      Stop the synthetics agent container"
-          echo "  revision-mismatch  Stop agent + add monitor (policy rev diverges)"
-          echo "  zero-data          Create monitor on private loc with agent down"
           echo "  fleet-degraded     Stop Fleet Server container"
-          echo "  orphaned-data      Create + delete monitor (data remains in ES)"
-          echo "  policy-disabled    Disable Fleet package policy (monitor still enabled)"
-          echo "  orphaned-policy    Delete monitor SO (package policy remains)"
-          echo "  agent-unenrolled   Unenroll agent (monitors still configured)"
-          echo "  service-disabled   Disable Synthetics service (API key invalidated)"
           echo "  all                Trigger all scenarios (chaos mode)"
           [[ "$scenario" != "help" ]] && return 1
           ;;
@@ -598,7 +458,7 @@ json.dump(item, sys.stdout)
 
         public-locations)
           echo "🔧  Fix: Broken public Synthetics locations (expired TLS / sync 401)"
-          local setup_dir="${0:A:h}"
+          local setup_dir="${0:A:h:h}"
           QA_BASE_URL="$KIBANA_BASE" \
           QA_ADMIN_USERNAME="$DATA_USERNAME" \
           QA_ADMIN_PASSWORD="$DATA_PASSWORD" \
@@ -607,10 +467,9 @@ json.dump(item, sys.stdout)
 
         agent-offline)
           echo "🔧  Fix: Agent Offline"
-          echo "   Starting stopped elastic-agent containers..."
+          echo "   Starting this instance's stopped agent container (elastic-agent-*-${KIBANA_PORT})..."
           local started=0
-          for cid in $(docker ps -a --filter "status=exited" --format '{{.ID}} {{.Image}}' 2>/dev/null \
-                       | grep elastic-agent | awk '{print $1}'); do
+          for cid in $(_synth_find_agent_container exited); do
             docker start "$cid"
             started=$((started + 1))
           done
@@ -621,40 +480,11 @@ json.dump(item, sys.stdout)
           fi
           ;;
 
-        revision-mismatch)
-          echo "🔧  Fix: Policy Revision Mismatch"
-          echo "   Cleaning up [BREAK] monitors..."
-          curl -s "$KIBANA_URL/api/synthetics/monitors?perPage=100" \
-            -H "kbn-xsrf: true" -H "elastic-api-version: 2023-10-31" \
-            -u "$AUTH" 2>/dev/null | python3 -c "
-import sys, json
-data = json.load(sys.stdin)
-for m in data.get('monitors', []):
-    if '[BREAK]' in m.get('name', ''):
-        print(m['config_id'])
-" 2>/dev/null | while read mid; do
-            curl -s -X DELETE "$KIBANA_URL/api/synthetics/monitors/$mid" \
-              -H "kbn-xsrf: true" -H "elastic-api-version: 2023-10-31" \
-              -u "$AUTH" > /dev/null 2>&1
-            echo "   Deleted monitor $mid"
-          done
-          echo "   Restarting agent containers..."
-          _synth_fix agent-offline
-          echo "   ✅ Agent will sync to latest policy revision on next check-in."
-          ;;
-
-        zero-data)
-          echo "🔧  Fix: Zero Check Results"
-          _synth_fix revision-mismatch
-          echo "   ✅ Agent will produce data on next schedule interval."
-          ;;
-
         fleet-degraded)
           echo "🔧  Fix: Fleet Server Degraded"
-          echo "   Starting stopped Fleet Server containers..."
+          echo "   Starting this instance's stopped Fleet Server (fleet-server-${KIBANA_PORT})..."
           local started=0
-          for cid in $(docker ps -a --filter "status=exited" --format '{{.ID}} {{.Names}}' 2>/dev/null \
-                       | grep -i fleet | awk '{print $1}'); do
+          for cid in $(_synth_find_fleet_container exited); do
             docker start "$cid"
             started=$((started + 1))
           done
@@ -665,145 +495,11 @@ for m in data.get('monitors', []):
           fi
           ;;
 
-        orphaned-data)
-          echo "🔧  Fix: Orphaned Monitor Data"
-          echo "   Finding monitor IDs in ES with no matching Kibana config..."
-          local active_ids
-          active_ids=$(curl -s "$KIBANA_URL/api/synthetics/monitors?perPage=100" \
-            -H "kbn-xsrf: true" -H "elastic-api-version: 2023-10-31" \
-            -u "$AUTH" 2>/dev/null | python3 -c "
-import sys, json
-data = json.load(sys.stdin)
-for m in data.get('monitors', []): print(m['config_id'])
-" 2>/dev/null)
-
-          local es_ids
-          es_ids=$(curl -s -k "$ES_HOST/synthetics-*/_search" \
-            -H "Content-Type: application/json" -u "$ES_AUTH" \
-            -d '{"size":0,"aggs":{"ids":{"terms":{"field":"monitor.id","size":200}}}}' 2>/dev/null \
-            | python3 -c "
-import sys, json
-data = json.load(sys.stdin)
-for b in data.get('aggregations',{}).get('ids',{}).get('buckets',[]): print(b['key'])
-" 2>/dev/null)
-
-          local cleaned=0
-          for eid in ${(f)es_ids}; do
-            [[ -z "$eid" ]] && continue
-            if ! echo "$active_ids" | grep -q "$eid"; then
-              echo "   Deleting orphaned data for monitor.id=$eid..."
-              curl -s -k -X POST "$ES_HOST/synthetics-*/_delete_by_query" \
-                -H "Content-Type: application/json" -u "$ES_AUTH" \
-                -d '{"query":{"term":{"monitor.id":"'"$eid"'"}}}' > /dev/null 2>&1
-              cleaned=$((cleaned + 1))
-            fi
-          done
-          echo "   ✅ Cleaned $cleaned orphaned monitor dataset(s)."
-          ;;
-
-        policy-disabled)
-          echo "🔧  Fix: Package Policy Disabled"
-          echo "   Re-enabling disabled synthetics package policies..."
-          curl -s "$KIBANA_URL/api/fleet/package_policies?kuery=fleet-package-policies.package.name:synthetics&perPage=100" \
-            -H "kbn-xsrf: true" -u "$AUTH" 2>/dev/null | python3 -c "
-import sys, json
-data = json.load(sys.stdin)
-for item in data.get('items', []):
-    if not item.get('enabled', True):
-        print(item['id'])
-" 2>/dev/null | while read pp_id; do
-            local body
-            body=$(curl -s "$KIBANA_URL/api/fleet/package_policies/$pp_id" \
-              -H "kbn-xsrf: true" -u "$AUTH" 2>/dev/null | python3 -c "
-import sys, json
-data = json.load(sys.stdin)
-item = data.get('item', data)
-item['enabled'] = True
-for k in ['revision', 'created_at', 'created_by', 'updated_at', 'updated_by',
-           'version', 'spaceIds', 'elasticsearch']:
-    item.pop(k, None)
-json.dump(item, sys.stdout)
-" 2>/dev/null)
-            curl -s -X PUT "$KIBANA_URL/api/fleet/package_policies/$pp_id" \
-              -H "kbn-xsrf: true" -H "Content-Type: application/json" \
-              -H "elastic-api-version: 2023-10-31" \
-              -u "$AUTH" -d "$body" > /dev/null 2>&1
-            echo "   Re-enabled $pp_id"
-          done
-          echo "   ✅ Package policies re-enabled."
-          ;;
-
-        orphaned-policy)
-          echo "🔧  Fix: Orphaned Package Policy"
-          echo "   Finding package policies with no matching monitor..."
-          local monitor_ids
-          monitor_ids=$(curl -s "$KIBANA_URL/api/synthetics/monitors?perPage=100" \
-            -H "kbn-xsrf: true" -H "elastic-api-version: 2023-10-31" \
-            -u "$AUTH" 2>/dev/null | python3 -c "
-import sys, json
-data = json.load(sys.stdin)
-for m in data.get('monitors', []): print(m['config_id'])
-" 2>/dev/null)
-
-          curl -s "$KIBANA_URL/api/fleet/package_policies?kuery=fleet-package-policies.package.name:synthetics&perPage=100" \
-            -H "kbn-xsrf: true" -u "$AUTH" 2>/dev/null | python3 -c "
-import sys, json
-data = json.load(sys.stdin)
-for item in data.get('items', []):
-    print(item['id'])
-" 2>/dev/null | while read pp_id; do
-            # Package policy ID pattern: {monitorConfigId}-{locationId}
-            # Check if any active monitor ID is a prefix of this package policy ID
-            local is_orphan=true
-            for mid in ${(f)monitor_ids}; do
-              [[ -z "$mid" ]] && continue
-              if [[ "$pp_id" == "$mid"* ]]; then
-                is_orphan=false
-                break
-              fi
-            done
-            if [[ "$is_orphan" == true ]]; then
-              echo "   Deleting orphaned package policy $pp_id..."
-              curl -s -X DELETE "$KIBANA_URL/internal/synthetics/monitor/policy/$pp_id" \
-                -H "kbn-xsrf: true" -u "$AUTH" > /dev/null 2>&1
-            fi
-          done
-          echo "   ✅ Orphaned package policies cleaned."
-          ;;
-
-        agent-unenrolled)
-          echo "🔧  Fix: Agent Unenrolled"
-          # The stock script has no space support: it would enroll the agent in the DEFAULT
-          # space, silently changing the wrong space. Refuse instead (in `fix all` this step
-          # is just skipped with this message).
-          if [[ "$SPACE" != "default" ]]; then
-            echo "   ❌ Not re-enrolling: the stock enrollment script only targets the default space."
-            echo "      For space '$SPACE', re-run the space-aware setup: run-data synthetics --space $SPACE"
-            return 1
-          fi
-          echo "   Re-enrolling requires the full synthetics setup..."
-          node x-pack/scripts/synthetics_private_location.js \
-            --elasticsearch-host "${ES_HOST}" \
-            --kibana-url "$KIBANA_BASE" \
-            --kibana-username "${DATA_USERNAME}" \
-            --kibana-password "${DATA_PASSWORD}"
-          echo "   ✅ Agent re-enrolled."
-          ;;
-
-        service-disabled)
-          echo "🔧  Fix: Synthetics Service Disabled"
-          echo "   Re-enabling Synthetics service..."
-          curl -s -X PUT "$KIBANA_URL/internal/synthetics/service/enablement" \
-            -H "kbn-xsrf: true" -u "$AUTH" > /dev/null 2>&1
-          echo "   ✅ Synthetics service re-enabled. Public location monitors will resume."
-          ;;
-
         all)
           echo "🔧🔧🔧  FULL RESTORE — fixing all scenarios"
           echo ""
-          # Order matters: re-enable service first, fix policies, then restart containers last
-          for s in service-disabled policy-disabled orphaned-policy orphaned-data \
-                   fleet-degraded agent-offline revision-mismatch zero-data agent-unenrolled; do
+          # Fleet Server first, so the agent can check in as soon as it starts
+          for s in fleet-degraded agent-offline; do
             echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
             _synth_fix "$s"
             echo ""
@@ -814,14 +510,7 @@ for item in data.get('items', []):
         help|*)
           echo "Available fix scenarios:"
           echo "  agent-offline      Restart stopped agent containers"
-          echo "  revision-mismatch  Clean [BREAK] monitors + restart agent"
-          echo "  zero-data          Clean [BREAK] monitors + restart agent"
           echo "  fleet-degraded     Restart Fleet Server containers"
-          echo "  orphaned-data      Delete orphaned check data from ES"
-          echo "  policy-disabled    Re-enable disabled package policies"
-          echo "  orphaned-policy    Delete package policies with no monitor"
-          echo "  agent-unenrolled   Re-enroll agent (full synthetics setup)"
-          echo "  service-disabled   Re-enable Synthetics service"
           echo "  public-locations   Migrate monitors off broken public locations (TLS/auth sync errors)"
           echo "  all                Fix everything"
           [[ "$scenario" != "help" ]] && return 1
@@ -1080,7 +769,7 @@ except: pass
 
         echo ""
         echo "✅  Fleet + Synthetics state cleared. Restart Kibana so preconfiguration runs fresh:"
-        echo "    ~/dev-start.sh restart main    # or feat, or <branch>"
+        echo "    ./dev-start.sh restart main    # or feat, or <branch>"
         ;;
       monitors)
         echo "🖥  Creating Synthetics monitors + mock data..."
@@ -1111,13 +800,21 @@ except: pass
         # `run-data synthetics --legacy` → use the stock Kibana script (see below)
         local USE_LEGACY_PL=false
         [[ "$2" == "--legacy" ]] && USE_LEGACY_PL=true
-        # Serverless ES has no /_fleet/_fleet_msearch, which a self-hosted Fleet Server needs for
-        # agent check-in → the agent hangs in "Updating". Fail fast instead of timing out later.
-        if grep -q "^# Serverless:" "$YML" 2>/dev/null; then
-          echo "❌  Private locations aren't supported on local serverless: a Docker Fleet Server can't"
-          echo "    run against serverless ES (/_fleet/_fleet_msearch is not available there)."
-          echo "    Use a stateful worktree (dev-start.sh switch <branch>, no --serverless), --remote"
-          echo "    against a stateful oblt-cli cluster, or the cloud project's own Kibana (Elastic-managed Fleet)."
+        # Local serverless (EXPERIMENTAL, Dec 2026). Serverless ES only lets operator users call
+        # /_fleet/_fleet_msearch (@ServerlessScope(INTERNAL)), which Fleet Server needs for agent
+        # check-in. A Fleet Server bootstrapped the stateful way gets a normal service token and
+        # the agent hangs in "Updating". Kibana's dev resources ship an operator token for this
+        # (kbn-es serverless_resources/operator_users.yml: elastic/fleet-server/fleet-server-dev),
+        # so on serverless we run a STANDALONE Fleet Server with that token instead, as in
+        # x-pack/platform/plugins/shared/fleet/dev_docs/local_setup/developing_kibana_in_serverless.md.
+        local IS_SERVERLESS=false
+        grep -q "^# Serverless:" "$YML" 2>/dev/null && IS_SERVERLESS=true
+        if [[ "$IS_SERVERLESS" == true && "$USE_LEGACY_PL" == true ]]; then
+          echo "❌  --legacy (stock Kibana script) doesn't work on local serverless. Drop --legacy."
+          return 1
+        fi
+        if [[ "$IS_SERVERLESS" == true && "$SPACE" != "default" ]]; then
+          echo "❌  --space isn't supported on local serverless yet. Use the default space."
           return 1
         fi
         if [[ "$USE_LEGACY_PL" == true && "$SPACE" != "default" ]]; then
@@ -1203,15 +900,19 @@ except: pass
         fi
 
         # 5. Wait (up to 60s) for fleet-server-policy to exist before launching Fleet Server
+        #    (not on serverless: a standalone Fleet Server has no policy)
         local fsp_code="" fsp_try
-        for fsp_try in {1..30}; do
+        [[ "$IS_SERVERLESS" == true ]] && fsp_code="skip"
+        [[ "$IS_SERVERLESS" != true ]] && for fsp_try in {1..30}; do
           fsp_code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 \
             "${KIBANA_BASE}/api/fleet/agent_policies/fleet-server-policy" \
             -H "kbn-xsrf: true" -u "${DATA_USERNAME}:${DATA_PASSWORD}" 2>/dev/null)
           [[ "$fsp_code" == "200" ]] && break
           sleep 2
         done
-        if [[ "$fsp_code" == "200" ]]; then
+        if [[ "$fsp_code" == "skip" ]]; then
+          echo "✓ Serverless: standalone Fleet Server, no fleet-server-policy needed"
+        elif [[ "$fsp_code" == "200" ]]; then
           echo "✓ fleet-server-policy exists"
         else
           echo "⚠  fleet-server-policy not found (HTTP ${fsp_code:-none}). Fleet Server will likely time out."
@@ -1256,6 +957,51 @@ except Exception:
           echo "   (or: sed -i '' 's/host.docker.internal:[0-9]*/host.docker.internal:${FLEET_PORT}/' config/kibana.dev.yml)"
           echo "   then: run-data synthetics reset → restart Kibana → run-data synthetics"
         }
+        # Serverless: Fleet Server speaks plain http (no certificate mounted), authenticates to ES
+        # with Kibana's dev operator token, and the Fleet Server host + ES output must be
+        # preconfigured in kibana.dev.yml (Fleet's settings API is locked in serverless).
+        local fs_scheme="https"
+        local fs_token="${SERVERLESS_FLEET_SERVER_TOKEN:-AAEAAWVsYXN0aWMvZmxlZXQtc2VydmVyL2ZsZWV0LXNlcnZlci1kZXY6VVo1TWd6MnFTX3FVTWliWGNXNzlwQQ}"
+        local fs_fingerprint="${SERVERLESS_ES_CA_FINGERPRINT:-F71F73085975FD977339A1909EBFE2DF40DB255E0D5BB56FC37246BF383FFC84}"
+        local fs_image="${SERVERLESS_FLEET_SERVER_IMAGE:-docker.elastic.co/observability-ci/fleet-server:latest}"
+        if [[ "$IS_SERVERLESS" == true ]]; then
+          fs_scheme="http"
+          local sl_hosts
+          sl_hosts=$(curl -s --max-time 10 "$KIBANA_BASE/api/fleet/fleet_server_hosts" -H "kbn-xsrf: true" -u "$AUTH" 2>/dev/null \
+            | python3 -c "
+import sys, json
+try:
+    items = json.load(sys.stdin).get('items', [])
+    d = next((i for i in items if i.get('is_default')), None)
+    print(', '.join(d.get('host_urls', [])) if d else '')
+except Exception:
+    print('')
+" 2>/dev/null)
+          if [[ "$sl_hosts" != *"http://host.docker.internal:${FLEET_PORT}"* ]]; then
+            local sl_es_port="${ES_HOST##*:}"; sl_es_port="${sl_es_port%%/*}"
+            echo "❌  Kibana has no Fleet Server host for this worktree (found: ${sl_hosts:-none})."
+            echo "    Add this to config/kibana.dev.yml, restart Kibana, then run this again:"
+            echo ""
+            echo "xpack.fleet.fleetServerHosts:"
+            echo "  - id: default-fleet-server"
+            echo "    name: Default Fleet server"
+            echo "    is_default: true"
+            echo "    host_urls: ['http://host.docker.internal:${FLEET_PORT}']"
+            echo "xpack.fleet.outputs:"
+            echo "  - id: es-default-output"
+            echo "    name: Default output"
+            echo "    type: elasticsearch"
+            echo "    is_default: true"
+            echo "    is_default_monitoring: true"
+            echo "    hosts: ['https://host.docker.internal:${sl_es_port}']"
+            echo "    ca_trusted_fingerprint: ${fs_fingerprint}"
+            echo "    config:"
+            echo "      ssl:"
+            echo "        verification_mode: none"
+            return 1
+          fi
+        fi
+
         local fh_mismatch=""
         if [[ "$USE_LEGACY_PL" != true ]]; then
           fh_mismatch="$(_fleet_host_mismatch)"
@@ -1295,6 +1041,153 @@ try:
     d=json.load(sys.stdin); print(eval(sys.argv[1]))
 except Exception:
     print("")'
+
+        # Re-runs reuse the private location an earlier run made, instead of creating another one.
+        # Creating a new policy + location every time (and moving the only agent there) left the
+        # monitors on the old location with an agent that no longer exists: they silently stopped
+        # running. Pick the script-made location ("Default location …") with the most monitors
+        # (tie: the one with an online agent). Prints: id, policy id, label, online agents, monitors.
+        local pick_py='import json, os, ssl, base64, urllib.request
+base = os.environ["KB"]
+auth = base64.b64encode(os.environ["AU"].encode()).decode()
+ctx = ssl._create_unverified_context()
+def get(path):
+    req = urllib.request.Request(base + path, headers={"Authorization": "Basic " + auth, "kbn-xsrf": "true", "elastic-api-version": "2023-10-31"})
+    with urllib.request.urlopen(req, timeout=30, context=ctx) as f:
+        return json.load(f)
+try:
+    locs = get("/api/synthetics/private_locations")
+    locs = locs if isinstance(locs, list) else locs.get("items", [])
+    locs = [l for l in locs if str(l.get("label", "")).startswith("Default location ") and l.get("agentPolicyId") and not l.get("isInvalid")]
+    if locs:
+        mons = get("/api/synthetics/monitors?perPage=500").get("monitors", [])
+        agents = get("/api/fleet/agents?perPage=500&showInactive=false").get("items", [])
+        def score(l):
+            m = sum(1 for x in mons for y in x.get("locations", []) if y.get("id") == l["id"])
+            on = sum(1 for a in agents if a.get("policy_id") == l["agentPolicyId"] and a.get("status") == "online")
+            return (m, on)
+        best = max(locs, key=score)
+        m, on = score(best)
+        print("\t".join([best["id"], best["agentPolicyId"], best["label"], str(on), str(m)]))
+except Exception:
+    pass'
+        local pick reuse=false pick_online=0 pick_monitors=0
+        pick=$(KB="$KIBANA_URL" AU="$AUTH" python3 -c "$pick_py" 2>/dev/null)
+        if [[ -n "$pick" ]]; then
+          IFS=$'\t' read -r loc_id pol_id pl_label pick_online pick_monitors <<< "$pick"
+          reuse=true
+        fi
+        _rd_running() { [[ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" == "true" ]]; }
+        # Every replaced container leaves an Offline agent record in Fleet (kept for 14 days). Once
+        # this location has an online agent, unenroll the Offline ones in its policy and in the
+        # Fleet Server policy. Offline only, so nothing that runs is touched; revoke + force because
+        # an offline agent never acknowledges, and the Fleet Server policy is a hosted one.
+        _synth_unenroll_leftovers() {
+          local ids
+          ids=$(curl -s --max-time 10 "$KIBANA_URL/api/fleet/agents?perPage=500&showInactive=false" \
+            -H "kbn-xsrf: true" -u "$AUTH" 2>/dev/null | POL="$1" python3 -c "
+import sys, json, os
+try:
+    items = json.load(sys.stdin).get('items', [])
+    pols = {os.environ.get('POL', ''), 'fleet-server-policy'}
+    print(json.dumps([a['id'] for a in items if a.get('status') == 'offline' and a.get('policy_id') in pols]))
+except Exception:
+    print('[]')
+" 2>/dev/null)
+          [[ -z "$ids" || "$ids" == "[]" ]] && return 0
+          local n=$(echo "$ids" | python3 -c 'import sys,json; print(len(json.load(sys.stdin)))')
+          if curl -s -X POST "$KIBANA_URL/api/fleet/agents/bulk_unenroll" -H "kbn-xsrf: true" \
+              -H "content-type: application/json" -u "$AUTH" --max-time 30 \
+              -d "{\"agents\":${ids},\"revoke\":true,\"force\":true}" | grep -q '"actionId"'; then
+            echo "✓ Unenrolled ${n} leftover Offline agent record(s) from replaced containers."
+          else
+            echo "⚠  Could not unenroll ${n} leftover Offline agent record(s). They are harmless; remove them in Fleet → Agents if you like."
+          fi
+        }
+        # Older runs created a new location every time. Once the location in use has an online
+        # agent, remove the other locations this script made that have no monitors and no online
+        # agent: unenroll their agents, delete the location, then its agent policy. Locations with
+        # monitors, with an online agent, or not named "Default location …" are never touched.
+        local empty_py='import json, os, ssl, base64, urllib.request
+base = os.environ["KB"]
+auth = base64.b64encode(os.environ["AU"].encode()).decode()
+ctx = ssl._create_unverified_context()
+def get(path):
+    req = urllib.request.Request(base + path, headers={"Authorization": "Basic " + auth, "kbn-xsrf": "true", "elastic-api-version": "2023-10-31"})
+    with urllib.request.urlopen(req, timeout=30, context=ctx) as f:
+        return json.load(f)
+try:
+    keep = os.environ["KEEP"]
+    locs = get("/api/synthetics/private_locations")
+    locs = locs if isinstance(locs, list) else locs.get("items", [])
+    keep_pol = next((l.get("agentPolicyId") for l in locs if l.get("id") == keep), None)
+    mons = get("/api/synthetics/monitors?perPage=500").get("monitors", [])
+    agents = get("/api/fleet/agents?perPage=500&showInactive=false").get("items", [])
+    used = {y.get("id") for x in mons for y in x.get("locations", [])}
+    for l in locs:
+        pol = l.get("agentPolicyId") or ""
+        if l.get("id") == keep or not str(l.get("label", "")).startswith("Default location ") or l.get("id") in used:
+            continue
+        if pol and pol == keep_pol:
+            continue
+        mine = [a for a in agents if pol and a.get("policy_id") == pol]
+        if any(a.get("status") == "online" for a in mine):
+            continue
+        print("\t".join([l["id"], pol, l["label"], json.dumps([a["id"] for a in mine])]))
+except Exception:
+    pass'
+        _synth_remove_empty_locations() {
+          local rows row e_id e_pol e_label e_agents removed=0
+          rows=$(KB="$KIBANA_URL" AU="$AUTH" KEEP="$1" python3 -c "$empty_py" 2>/dev/null)
+          for row in ${(f)rows}; do
+            [[ -z "$row" ]] && continue
+            IFS=$'\t' read -r e_id e_pol e_label e_agents <<< "$row"
+            if [[ -n "$e_agents" && "$e_agents" != "[]" ]]; then
+              curl -s -X POST "$KIBANA_URL/api/fleet/agents/bulk_unenroll" -H "kbn-xsrf: true" \
+                -H "content-type: application/json" -u "$AUTH" --max-time 30 \
+                -d "{\"agents\":${e_agents},\"revoke\":true,\"force\":true}" >/dev/null 2>&1
+            fi
+            if curl -s -o /dev/null -w "%{http_code}" -X DELETE "$KIBANA_URL/api/synthetics/private_locations/${e_id}" \
+                -H "kbn-xsrf: true" -H "elastic-api-version: 2023-10-31" -u "$AUTH" --max-time 30 | grep -qE '^2'; then
+              [[ -n "$e_pol" ]] && curl -s -X POST "$KIBANA_URL/api/fleet/agent_policies/delete" -H "kbn-xsrf: true" \
+                -H "content-type: application/json" -u "$AUTH" --max-time 30 \
+                -d "{\"agentPolicyId\":\"${e_pol}\",\"force\":true}" >/dev/null 2>&1
+              echo "✓ Removed leftover private location ${e_label} (no monitors, no online agent) and its agent policy."
+              removed=$((removed + 1))
+            else
+              echo "⚠  Could not remove leftover private location ${e_label}; delete it in Synthetics → Settings if you like."
+            fi
+          done
+          return 0
+        }
+
+        if [[ "$reuse" == true && "$pick_online" -gt 0 ]] && _rd_running "$ag_name" && { [[ "$fs_reuse" == true ]] || _rd_running "$fs_name"; }; then
+          echo "✓ Already set up: ${pl_label} has ${pick_monitors} monitor(s) and an online agent (${ag_name}). Nothing changed."
+          _synth_unenroll_leftovers "$pol_id"
+          _synth_remove_empty_locations "$loc_id"
+          echo "  To start over: run-data synthetics reset, then run-data synthetics."
+          return 0
+        fi
+        if [[ "$reuse" == true ]]; then
+          tok_resp=$(curl -s "$KIBANA_URL/api/fleet/enrollment_api_keys?kuery=policy_id:${pol_id}" \
+            -H "kbn-xsrf: true" -u "$AUTH" --max-time 30)
+          tok=$(echo "$tok_resp" | python3 -c "$jq_py" "d['list'][0]['api_key']")
+          if [[ -n "$tok" ]]; then
+            echo "↻ Reusing private location ${pl_label} (${pick_monitors} monitor(s)): enrolling a fresh agent into its policy ${pol_id}"
+            # Only the agent needs replacing: a running, healthy Fleet Server stays (recreating it
+            # left another Offline record and a few minutes of "Unhealthy" while it started).
+            if [[ "$fs_reuse" != true ]] && _rd_running "$fs_name" \
+                && curl -sk --max-time 5 "${fs_scheme}://localhost:${FLEET_PORT}/api/status" | grep -qE 'HEALTHY|online'; then
+              fs_reuse=true
+            fi
+          else
+            echo "⚠  No enrollment token for the policy of ${pl_label}; creating a new private location instead."
+            reuse=false
+            pl_label="Default location $(uuidgen | tr 'A-Z' 'a-z')"
+          fi
+        fi
+
+        if [[ "$reuse" != true ]]; then
         # Agent policy + private location + enrollment token (same API calls as the Kibana script)
         pol_resp=$(curl -s -X POST "$KIBANA_URL/api/fleet/agent_policies" -H "kbn-xsrf: true" \
           -H "content-type: application/json" -u "$AUTH" --max-time 30 \
@@ -1317,6 +1210,7 @@ except Exception:
             echo "✓ Private location: ${pl_label} (${loc_id}) — agent policy ${pol_id}"
           fi
         fi
+        fi  # reuse != true
         if [[ $exit_code -eq 0 ]]; then
           local agent_img_ver="$agent_ver"
           [[ -z "$agent_img_ver" ]] && agent_img_ver="$(curl -s --max-time 10 -u "$AUTH" "$KIBANA_BASE/api/status" \
@@ -1325,7 +1219,23 @@ except Exception:
           [[ "$fs_reuse" != true ]] && docker rm -f "$fs_name" >/dev/null 2>&1
           [[ "$fs_reuse" == true ]] && echo "✓ Reusing running Fleet Server ${fs_name} (:${FLEET_PORT})"
           # --restart unless-stopped (not --rm): survives Docker Desktop restarts
-          if [[ "$fs_reuse" != true ]] && ! docker run -d --name "$fs_name" --restart unless-stopped \
+          local fs_started=true
+          if [[ "$fs_reuse" == true ]]; then
+            :
+          elif [[ "$IS_SERVERLESS" == true ]]; then
+            echo "▶ Serverless: standalone Fleet Server (${fs_image}) with the dev operator token"
+            docker run -d --name "$fs_name" --restart unless-stopped \
+              -e "ELASTICSEARCH_HOSTS=${d_es}" \
+              -e "ELASTICSEARCH_SERVICE_TOKEN=${fs_token}" \
+              -e "ELASTICSEARCH_CA_TRUSTED_FINGERPRINT=${fs_fingerprint}" \
+              -p "${FLEET_PORT}:8220" \
+              "$fs_image" >/dev/null || fs_started=false
+          fi
+          if [[ "$fs_started" != true ]]; then
+            echo "❌  Could not start Fleet Server container ${fs_name}"
+            echo "    If the image could not be pulled: docker login docker.elastic.co"
+            exit_code=125
+          elif [[ "$IS_SERVERLESS" != true && "$fs_reuse" != true ]] && ! docker run -d --name "$fs_name" --restart unless-stopped \
               -e FLEET_SERVER_ENABLE=1 -e "FLEET_SERVER_ELASTICSEARCH_HOST=${d_es}" \
               -e FLEET_SERVER_POLICY_ID=fleet-server-policy -e FLEET_INSECURE=1 \
               -e "KIBANA_HOST=${d_kibana}" -e "KIBANA_USERNAME=${DATA_USERNAME}" \
@@ -1337,7 +1247,7 @@ except Exception:
             echo "Waiting for Fleet Server on :${FLEET_PORT} (up to 120s)…"
             local fs_try fs_ok=false
             for fs_try in {1..40}; do
-              if curl -sk --max-time 5 "https://localhost:${FLEET_PORT}/api/status" | grep -qE 'HEALTHY|online'; then
+              if curl -sk --max-time 5 "${fs_scheme}://localhost:${FLEET_PORT}/api/status" | grep -qE 'HEALTHY|online'; then
                 fs_ok=true; break
               fi
               sleep 3
@@ -1345,7 +1255,7 @@ except Exception:
             if [[ "$fs_ok" != true ]]; then
               echo "❌  Fleet Server did not become healthy — docker logs ${fs_name}"; exit_code=143
             elif ! docker run -d --name "$ag_name" --restart unless-stopped \
-                -e "FLEET_URL=https://host.docker.internal:${FLEET_PORT}" -e FLEET_ENROLL=1 \
+                -e "FLEET_URL=${fs_scheme}://host.docker.internal:${FLEET_PORT}" -e FLEET_ENROLL=1 \
                 -e "FLEET_ENROLLMENT_TOKEN=${tok}" -e FLEET_INSECURE=1 \
                 "docker.elastic.co/elastic-agent/elastic-agent-complete:${agent_img_ver}" >/dev/null; then
               echo "❌  Could not start Agent container ${ag_name}"; exit_code=125
@@ -1381,13 +1291,16 @@ except Exception:
           echo "Verifying synthetics agent health (up to 90s)…"
           local agent_status="" ag_try
           for ag_try in {1..30}; do
+            # Only this location's policy: old runs leave offline agent records behind, and the
+            # first non-Fleet-Server agent in the list could be one of those.
             agent_status=$(curl -s --max-time 5 "$KIBANA_URL/api/fleet/agents?perPage=100" \
-              -H "kbn-xsrf: true" -u "$AUTH" 2>/dev/null | python3 -c "
-import sys, json
+              -H "kbn-xsrf: true" -u "$AUTH" 2>/dev/null | POL="${pol_id}" python3 -c "
+import sys, json, os
 try:
     items = json.load(sys.stdin).get('items', [])
-    s = [a.get('status') for a in items if a.get('policy_id') != 'fleet-server-policy']
-    print(s[0] if s else 'none')
+    pol = os.environ.get('POL', '')
+    s = [a.get('status') for a in items if a.get('policy_id') != 'fleet-server-policy' and (not pol or a.get('policy_id') == pol)]
+    print('online' if 'online' in s else (s[0] if s else 'none'))
 except Exception:
     print('none')
 " 2>/dev/null)
@@ -1396,7 +1309,11 @@ except Exception:
           done
           case "$agent_status" in
             online)
-              echo "✓ Synthetics agent is healthy — monitors will run." ;;
+              echo "✓ Synthetics agent is healthy — monitors will run."
+              if [[ "$USE_LEGACY_PL" != true ]]; then
+                _synth_unenroll_leftovers "$pol_id"
+                _synth_remove_empty_locations "$loc_id"
+              fi ;;
             none)
               echo "⚠  No synthetics agent enrolled. Check Fleet → Agents." ;;
             *)
@@ -2104,7 +2021,7 @@ if ts:
     ;;
 
   *)
-    echo "Usage: run-data [slo|apm|synthetics]"
+    echo "Usage: run-data [slo|apm|tbs|synthetics]"
     exit 1
     ;;
 esac

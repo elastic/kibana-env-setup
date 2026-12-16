@@ -10,7 +10,7 @@
 _SELF_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")")" && pwd)"
 source "$_SELF_DIR/test-helpers.sh"
 
-SCRIPT="$PROJECT_DIR/run-data.sh"
+SCRIPT="$PROJECT_DIR/scripts/run-data.sh"
 
 # ── Mock setup ────────────────────────────────────────────
 # Create a fake Kibana repo directory so run-data.sh guards pass
@@ -79,7 +79,7 @@ it "shows usage when unknown synthetics subcommand given"
 
 
 # ══════════════════════════════════════════════════════════
-#  BREAK HELP OUTPUT — all 9 scenarios listed
+#  BREAK HELP OUTPUT — all scenarios listed
 # ══════════════════════════════════════════════════════════
 
 describe "break help lists all scenarios"
@@ -89,36 +89,15 @@ BREAK_HELP=$(run_script synthetics break help 2>&1) || true
 it "lists agent-offline scenario"
   assert_contains "$BREAK_HELP" "agent-offline"
 
-it "lists revision-mismatch scenario"
-  assert_contains "$BREAK_HELP" "revision-mismatch"
-
-it "lists zero-data scenario"
-  assert_contains "$BREAK_HELP" "zero-data"
-
 it "lists fleet-degraded scenario"
   assert_contains "$BREAK_HELP" "fleet-degraded"
-
-it "lists orphaned-data scenario"
-  assert_contains "$BREAK_HELP" "orphaned-data"
-
-it "lists policy-disabled scenario"
-  assert_contains "$BREAK_HELP" "policy-disabled"
-
-it "lists orphaned-policy scenario"
-  assert_contains "$BREAK_HELP" "orphaned-policy"
-
-it "lists agent-unenrolled scenario"
-  assert_contains "$BREAK_HELP" "agent-unenrolled"
-
-it "lists service-disabled scenario"
-  assert_contains "$BREAK_HELP" "service-disabled"
 
 it "lists all (chaos mode) option"
   assert_contains "$BREAK_HELP" "all"
 
 
 # ══════════════════════════════════════════════════════════
-#  FIX HELP OUTPUT — all 9 scenarios listed
+#  FIX HELP OUTPUT — all scenarios listed
 # ══════════════════════════════════════════════════════════
 
 describe "fix help lists all scenarios"
@@ -128,29 +107,8 @@ FIX_HELP=$(run_script synthetics fix help 2>&1) || true
 it "lists agent-offline fix"
   assert_contains "$FIX_HELP" "agent-offline"
 
-it "lists revision-mismatch fix"
-  assert_contains "$FIX_HELP" "revision-mismatch"
-
-it "lists zero-data fix"
-  assert_contains "$FIX_HELP" "zero-data"
-
 it "lists fleet-degraded fix"
   assert_contains "$FIX_HELP" "fleet-degraded"
-
-it "lists orphaned-data fix"
-  assert_contains "$FIX_HELP" "orphaned-data"
-
-it "lists policy-disabled fix"
-  assert_contains "$FIX_HELP" "policy-disabled"
-
-it "lists orphaned-policy fix"
-  assert_contains "$FIX_HELP" "orphaned-policy"
-
-it "lists agent-unenrolled fix"
-  assert_contains "$FIX_HELP" "agent-unenrolled"
-
-it "lists service-disabled fix"
-  assert_contains "$FIX_HELP" "service-disabled"
 
 it "lists public-locations fix"
   assert_contains "$FIX_HELP" "public-locations"
@@ -284,16 +242,6 @@ for loc in locs:
 " 2>/dev/null
     }
 
-    _synth_find_package_policy() {
-      curl -s "$KIBANA_URL/api/fleet/package_policies?kuery=fleet-package-policies.package.name:synthetics&perPage=10" \
-        -H "kbn-xsrf: true" -u "$AUTH" 2>/dev/null | python3 -c "
-import sys, json
-data = json.load(sys.stdin)
-items = data.get('items', [])
-if items: print(items[0]['id'])
-" 2>/dev/null
-    }
-
     _synth_find_private_monitor() {
       curl -s "$KIBANA_URL/api/synthetics/monitors?perPage=100" \
         -H "kbn-xsrf: true" -H "elastic-api-version: 2023-10-31" \
@@ -318,10 +266,6 @@ it "finds synthetics agent (not fleet-server)"
 it "finds private location"
   result=$(run_helper _synth_find_private_location)
   assert_eq "loc-001" "$result"
-
-it "finds first synthetics package policy"
-  result=$(run_helper _synth_find_package_policy)
-  assert_eq "mon-001-loc-001" "$result"
 
 it "finds first monitor on a private location"
   result=$(run_helper _synth_find_private_monitor)
@@ -371,10 +315,6 @@ it "returns empty when no private locations found"
   result=$(run_helper _synth_find_private_location)
   assert_eq "" "$result"
 
-it "returns empty when no package policies found"
-  result=$(run_helper _synth_find_package_policy)
-  assert_eq "" "$result"
-
 it "returns empty when no private monitors found"
   result=$(run_helper _synth_find_private_monitor)
   assert_eq "" "$result"
@@ -422,47 +362,9 @@ it "agent-offline shows error when no container found"
   output=$(run_script synthetics break agent-offline 2>&1) || true
   assert_contains "$output" "No synthetics agent container found"
 
-it "revision-mismatch shows error when no container found"
-  output=$(run_script synthetics break revision-mismatch 2>&1) || true
-  assert_contains "$output" "No synthetics agent container found"
-
 it "fleet-degraded shows error when no container found"
   output=$(run_script synthetics break fleet-degraded 2>&1) || true
-  assert_contains "$output" "No Fleet Server container found"
-
-it "policy-disabled shows error when no package policies"
-  output=$(run_script synthetics break policy-disabled 2>&1) || true
-  assert_contains "$output" "No synthetics package policies found"
-
-it "orphaned-policy shows error when no private monitors"
-  output=$(run_script synthetics break orphaned-policy 2>&1) || true
-  assert_contains "$output" "No private location monitors found"
-
-it "agent-unenrolled shows error when no agent"
-  output=$(run_script synthetics break agent-unenrolled 2>&1) || true
-  assert_contains "$output" "No synthetics agent found"
-
-
-# ══════════════════════════════════════════════════════════
-#  BREAK MONITOR NAMING
-# ══════════════════════════════════════════════════════════
-
-describe "break scenarios use [BREAK] prefix in monitor names"
-
-# Check the script source directly for [BREAK] naming convention
-SCRIPT_CONTENT=$(cat "$SCRIPT")
-
-it "revision-mismatch monitor has [BREAK] prefix"
-  assert_contains "$SCRIPT_CONTENT" '[BREAK] revision-mismatch probe'
-
-it "zero-data monitor has [BREAK] prefix"
-  assert_contains "$SCRIPT_CONTENT" '[BREAK] zero-data monitor'
-
-it "orphaned-data monitor has [BREAK] prefix"
-  assert_contains "$SCRIPT_CONTENT" '[BREAK] orphan-data monitor'
-
-it "fix cleans up monitors with [BREAK] in name"
-  assert_contains "$SCRIPT_CONTENT" "[BREAK]"
+  assert_contains "$output" "No Fleet Server container for this instance"
 
 
 # ══════════════════════════════════════════════════════════
@@ -476,29 +378,8 @@ SCRIPT_CONTENT=$(cat "$SCRIPT")
 it "agent-offline mentions fix command"
   assert_contains "$SCRIPT_CONTENT" "run-data synthetics fix agent-offline"
 
-it "revision-mismatch mentions fix command"
-  assert_contains "$SCRIPT_CONTENT" "run-data synthetics fix revision-mismatch"
-
-it "zero-data mentions fix command"
-  assert_contains "$SCRIPT_CONTENT" "run-data synthetics fix zero-data"
-
 it "fleet-degraded mentions fix command"
   assert_contains "$SCRIPT_CONTENT" "run-data synthetics fix fleet-degraded"
-
-it "orphaned-data mentions fix command"
-  assert_contains "$SCRIPT_CONTENT" "run-data synthetics fix orphaned-data"
-
-it "policy-disabled mentions fix command"
-  assert_contains "$SCRIPT_CONTENT" "run-data synthetics fix policy-disabled"
-
-it "orphaned-policy mentions fix command"
-  assert_contains "$SCRIPT_CONTENT" "run-data synthetics fix orphaned-policy"
-
-it "agent-unenrolled mentions fix command"
-  assert_contains "$SCRIPT_CONTENT" "run-data synthetics fix agent-unenrolled"
-
-it "service-disabled mentions fix command"
-  assert_contains "$SCRIPT_CONTENT" "run-data synthetics fix service-disabled"
 
 
 # ── Print results ─────────────────────────────────────────

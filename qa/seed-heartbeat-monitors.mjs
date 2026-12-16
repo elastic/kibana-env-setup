@@ -28,7 +28,7 @@ import { info, ok, warn, err } from './lib/kibana.mjs';
 
 function parseArgs(argv) {
   const a = {
-    kibanaDir: process.env.QA_KIBANA_DIR || path.join(os.homedir(), 'Documents/Development/kibana'),
+    kibanaDir: process.env.QA_KIBANA_DIR || path.join(process.env.DEV_ROOT || path.join(os.homedir(), 'Documents/Development'), 'kibana'),
     esHost: process.env.QA_ES_HOST || null,
     esUser: process.env.QA_ES_USERNAME || null,
     esPass: process.env.QA_ES_PASSWORD || null,

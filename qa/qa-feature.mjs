@@ -13,7 +13,7 @@
 //
 //  USAGE:
 //    node qa-feature.mjs --scenario scenarios/maintenance-windows.json
-//    node qa-feature.mjs --scenario ... --base-url http://kibana-feat.local:5601
+//    node qa-feature.mjs --scenario ... --base-url http://localhost:5601
 //    node qa-feature.mjs --scenario ... --headed
 //    node qa-feature.mjs --scenario ... --out ~/Documents/Development/qa-runs
 //    node qa-feature.mjs --scenario ... --fail-on-breakage

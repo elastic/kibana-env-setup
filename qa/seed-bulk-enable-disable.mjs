@@ -18,7 +18,7 @@
 //  updates in place instead of duplicating.
 //
 //  USAGE:
-//    node seed-bulk-enable-disable.mjs --base-url http://kibana-feat.local:5601
+//    node seed-bulk-enable-disable.mjs --base-url http://localhost:5601
 //    node seed-bulk-enable-disable.mjs --base-url ... --ui-monitors 4 --project-monitors 2
 //    (auth defaults to elastic/changeme; override with --user/--pass)
 // ============================================================
@@ -38,7 +38,7 @@ const PROJECT_NAME = 'qa-ed-project';
 
 function parseArgs(argv) {
   const a = {
-    baseUrl: 'http://kibana-feat.local:5601',
+    baseUrl: 'http://localhost:5601',
     user: 'elastic',
     pass: 'changeme',
     uiMonitors: 4,

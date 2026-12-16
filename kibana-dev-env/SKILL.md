@@ -60,7 +60,7 @@ host, not port — otherwise logging in to one instance logs you out of the othe
 If a user reports being logged out of one Kibana when logging in to another, restart
 that instance via `kbn-start.sh`; don't suggest editing `kibana.dev.yml`.
 
-`kbn-start.sh` also handles Node version switching (`nvm use`) automatically before
+`kbn-start.sh` also handles Node version switching (`nvm install`: installs the `.nvmrc` version if missing, then uses it) automatically before
 starting ES or Kibana. Never tell the developer to run `nvm use` manually — the
 scripts take care of it.
 
@@ -92,10 +92,12 @@ read `config/kibana.dev.yml` for the correct port, then use it for all API calls
 ## Architecture
 
 ```
-dev-start.sh (CLI router)
-  ├── kbn-start.sh    (bootstrap ES + Kibana in tmux panes)
-  ├── run-checks.sh   (scoped lint / typecheck / jest)
-  └── run-data.sh     (SLO + synthetics data ingestion + failure scenarios + full reset)
+dev-start.sh (entry point: loads lib/ and commands/, then routes the command)
+  ├── lib/                    (settings, colors, ports, tmux layout, kibana.dev.yml generation, Docker cleanup)
+  ├── commands/               (one file per command: switch.sh, new.sh, restart.sh, doctor.sh, ...)
+  ├── scripts/kbn-start.sh    (bootstrap ES + Kibana in tmux panes)
+  ├── scripts/run-checks.sh   (scoped lint / typecheck / jest)
+  └── scripts/run-data.sh     (SLO + synthetics data ingestion + failure scenarios + full reset)
 ```
 
 All scripts share config from `~/.kibana-dev.conf` (paths, ports, cluster name)
@@ -108,14 +110,13 @@ Each tmux session has these windows:
 | Window    | Purpose                                    |
 |-----------|--------------------------------------------|
 | servers   | Pane 0: ES (or kbn-start.sh), Pane 1: Kibana (`yarn start` / `pnpm start` with port flags) |
-| cursor    | IDE MCP config, KIBANA_URL set              |
 | scripts   | Pre-populated data ingestion commands       |
 | git       | Git operations, branch management           |
 | editor    | File editing                                |
 | checks    | Lint / typecheck / jest (full sessions)     |
 | ftr       | Functional test runner (full sessions)      |
 
-Lightweight sessions (created with `new`) have: servers, cursor, scripts, git, editor.
+Lightweight sessions (created with `new`) have: servers, scripts, git, editor.
 
 ### Port assignments
 
@@ -130,17 +131,17 @@ rather than assuming defaults — the developer may have customized them.
 
 ## Commands
 
-Run all commands as `~/dev-start.sh <command>`:
+Run all commands as `./dev-start.sh <command>` from the kibana-env-setup folder (or `kdev` if the user set up that alias):
 
 ### Sessions
 | Command | What it does |
 |---------|-------------|
-| *(no args)* | Start/attach all sessions + auto-recover orphaned worktrees |
+| *(no args)* | Start/attach kibana-feat (creates the session if missing; starts ES + Kibana if the session exists but they are stopped) + auto-recover orphaned worktrees. `--with-main` (or `START_MAIN=true` in `~/.kibana-dev.conf`) also starts kibana-main |
 | `switch <branch> [--remote\|--serverless[=oblt\|security\|es]]` | **Destructive** — kills kibana-feat, removes its worktree, creates a new one |
 | `new <branch> [--full] [--remote\|--serverless[=type]]` | **Non-destructive** — creates an additional session alongside existing ones |
 | `switch\|new <branch> --name=<dir>` | Custom worktree folder name (one plain name: letters, digits, `.` `_` `-`). An existing folder is reused only if it's a worktree on that branch; otherwise the command stops before changing anything |
-| `attach <branch>` | Attach to an existing session |
-| `kill <branch>` | Kill session + remove worktree |
+| `attach <branch>` | Attach to an existing session without starting anything |
+| `kill <branch>` | Kill session + remove worktree, then asks whether to delete its ES data (default yes; `--keep-data` / `--delete-data` skip the question) |
 | `kill-all` | Kill ALL kibana-* sessions |
 | `recover` | Recreate sessions for orphaned worktrees (auto-start ES + Kibana) |
 | `prune` | Remove orphaned worktrees (no active tmux session) |
@@ -164,10 +165,12 @@ When in doubt, ask: "Do you want a new session alongside kibana-feat, or replace
 ### Operations
 | Command | What it does |
 |---------|-------------|
+| `stop [all\|main\|feat\|<branch>]` | Stop ES + Kibana to free memory; sessions, worktrees and data stay (`all` is the default). Suggest it when the machine is slow or memory is short, instead of killing processes by hand |
 | `restart <main\|feat\|branch>` | Restart ES + Kibana (handles graceful shutdown, auto-rebuilds session if panes are missing) |
 | `renew [--cluster-name <n>] [--session <t>] [--save]` | Refresh remote ES credentials; `--session` limits to one session (main\|feat\|branch) |
 | `sync [target] [--remote\|--local]` | Regenerate kibana.dev.yml from template (target: main\|feat\|branch\|all). For a branch worktree with no kibana.dev.yml, generates one with fresh ports |
-| `clean [main\|feat\|name\|all]` | List or delete ES data folders |
+| `doctor` | Read-only setup check (tmux, nvm, Docker, Node, config, Kibana checkout is a git work tree, ports, hosts, disk); prints the fix for each problem. Suggest it first when setup or startup fails |
+| `clean [main\|feat\|name\|all\|--orphans]` | List or delete ES data folders. `--orphans` lists data that no worktree or session uses and asks before deleting it |
 
 ### Info
 | Command | What it does |
@@ -182,7 +185,7 @@ To switch between sessions and windows, the developer uses tmux shortcuts:
 - **Ctrl-a s** — session switcher (pick kibana-main, kibana-feat, etc.)
 - **Ctrl-a w** — window overview within a session
 
-To attach to a session from outside tmux: `~/dev-start.sh attach feat`
+To attach to a session from outside tmux: `./dev-start.sh attach feat`
 
 ## Local vs Remote ES
 
@@ -214,7 +217,7 @@ Simultaneous serverless starts wait on a lock (`$TMPDIR/kbn-serverless-start.loc
 reports it's waiting, another serverless start is in progress — not a hang. "another kbn-start
 (pid N) is already running serverless ES" means a launch is still active (same session included):
 stop it (Ctrl-C in its ES pane or `restart`) before starting again. Not available for `kibana-main`.
-`run-data slo`/`apm` work on serverless (serverless creds, local TLS check skipped); private locations don't.
+`run-data slo`/`apm` work on serverless (serverless creds, local TLS check skipped); `run-data synthetics` sets up private locations there with a standalone Fleet Server.
 Memory is heavy (Docker ES nodes + one optimizer per Kibana): `list` prints a memory summary
 (host processes + serverless containers via `docker stats`) and warns; stop idle sessions, use `restart <s> --no-watch`, and check `docker stats --no-stream`
 (ES heap is fixed per node; Docker's memory setting is a ceiling that bounds VM growth, ~10-12 GB is enough).
@@ -224,9 +227,9 @@ Memory is heavy (Docker ES nodes + one optimizer per Kibana): `list` prints a me
 When remote ES credentials expire or the cluster has been destroyed:
 
 ```bash
-~/dev-start.sh renew              # auto-detects cluster, fetches fresh creds (all remote sessions)
-~/dev-start.sh renew --session feat   # only update feat (others keep their current cluster)
-~/dev-start.sh restart feat       # restart to pick up new credentials
+./dev-start.sh renew              # auto-detects cluster, fetches fresh creds (all remote sessions)
+./dev-start.sh renew --session feat   # only update feat (others keep their current cluster)
+./dev-start.sh restart feat       # restart to pick up new credentials
 ```
 
 `renew` auto-detects the cluster name from `oblt-cli cluster list`, fetches
@@ -259,17 +262,16 @@ directory from `~/.kibana-dev.conf` (KIBANA_MAIN_DIR or WORKTREE_BASE) — don't
 the developer to navigate there manually.
 
 ```bash
-run-data slo                            # Ingest SLO fake_stack data via data_forge.js
-run-data apm [scenario]                 # Live APM data via synthtrace (default: simple_trace)
-run-data synthetics                     # Create synthetics private location (Fleet Server + Agent)
-run-data synthetics --space <id>        # Same, in another Kibana space (created if missing; extra agent elastic-agent-<id>-<port>, reuses the Fleet Server)
-run-data synthetics monitors --space <id>  # Create monitors in that space (also: --minimal, --allow-unenrolled)
-                                        # break/fix/heartbeat accept --space too (space created if missing);
-                                        # `fix agent-unenrolled --space` refuses — re-run `run-data synthetics --space <id>`
-run-data synthetics break <scenario>    # Trigger a Synthetics failure scenario
-run-data synthetics fix <scenario>      # Restore from a failure scenario
-run-data synthetics reset               # Wipe all Fleet + Synthetics state (monitors, locations, agents, agent records, policies, .fleet-* indices, API key, orphaned data)
-run-data synthetics heartbeat <cmd>     # k8s autodiscovery heartbeat monitors (up/deploy/annotate/verify/clear/status/reset)
+<env-setup-dir>/scripts/run-data.sh slo                            # Ingest SLO fake_stack data via data_forge.js
+<env-setup-dir>/scripts/run-data.sh apm [scenario]                 # Live APM data via synthtrace (default: simple_trace)
+<env-setup-dir>/scripts/run-data.sh synthetics                     # Create synthetics private location (Fleet Server + Agent)
+<env-setup-dir>/scripts/run-data.sh synthetics --space <id>        # Same, in another Kibana space (created if missing; extra agent elastic-agent-<id>-<port>, reuses the Fleet Server)
+<env-setup-dir>/scripts/run-data.sh synthetics monitors --space <id>  # Create monitors in that space (also: --minimal, --allow-unenrolled)
+                                                                   # break/fix/heartbeat accept --space too (space created if missing)
+<env-setup-dir>/scripts/run-data.sh synthetics break <scenario>    # Trigger a Synthetics failure scenario
+<env-setup-dir>/scripts/run-data.sh synthetics fix <scenario>      # Restore from a failure scenario
+<env-setup-dir>/scripts/run-data.sh synthetics reset               # Wipe all Fleet + Synthetics state (monitors, locations, agents, agent records, policies, .fleet-* indices, API key, orphaned data)
+<env-setup-dir>/scripts/run-data.sh synthetics heartbeat <cmd>     # k8s autodiscovery heartbeat monitors (up/deploy/annotate/verify/clear/status/reset)
 ```
 
 `run-data.sh` reads ES host and credentials from `config/kibana.dev.yml`,
@@ -279,7 +281,7 @@ waits for Kibana readiness via `/api/status`, and uses the `elastic` superuser
 **Synthetics private location:** Uses the Kibana `synthetics_private_location.js` script which
 starts Fleet Server, enrolls an agent, and creates the private location. Credentials are passed
 via `--kibana-password` so it works with both local and remote ES. Before launching it,
-`run-data synthetics` checks the Docker daemon, warns about stale Fleet/Agent containers, calls
+`<env-setup-dir>/scripts/run-data.sh synthetics` checks the Docker daemon, warns about stale Fleet/Agent containers, calls
 `/api/fleet/setup` (local and remote) and waits for `fleet-server-policy`. It also refreshes both agent
 images (`elastic-agent` + `elastic-agent-complete`, at most every 12h; `RUN_DATA_SKIP_PULL=1` skips) and,
 after enrolling, verifies the synthetics agent is healthy — a stale cached snapshot image makes
@@ -288,7 +290,7 @@ Mock data from `generate-monitors.js` can make monitors look Up even if the agen
 exit 125 (docker run failed) or 143 (Fleet Server timed out, usually missing `fleet-server-policy`),
 see `references/troubleshooting.md` → "Synthetics private location fails".
 
-**Heartbeat (minikube) with multiple Kibanas:** `run-data synthetics heartbeat deploy` names the
+**Heartbeat (minikube) with multiple Kibanas:** `<env-setup-dir>/scripts/run-data.sh synthetics heartbeat deploy` names the
 Agent and its resources per instance (`elastic-agent-synthetics-<kibana-port>`, manifest
 `/tmp/kbn-dev-agent-synthetics-<port>.yaml`, API key `kbn-dev-synthetics-agent-<port>`), so each
 worktree's ES gets its own Agent and heartbeat monitors are Up in both. Service annotations are
@@ -298,21 +300,21 @@ re-run `heartbeat deploy` in the stale worktree. Details: `references/heartbeat-
 
 **Multiple Kibanas, persistent containers:** the Kibana script hardcodes Fleet Server host port 8220
 and `--rm` containers, so it supports only one instance and its containers disappear when Docker
-stops. `run-data synthetics` derives a Fleet Server port from the Kibana port in `kibana.dev.yml`
+stops. `<env-setup-dir>/scripts/run-data.sh synthetics` derives a Fleet Server port from the Kibana port in `kibana.dev.yml`
 (`8220 + port - 5601`: 5601→8220, 5607→8226), creates the policy, location and enrollment token
 via the API, and starts `fleet-server-<port>` / `elastic-agent-<port>` with `--restart
 unless-stopped` for EVERY instance (they survive Docker restarts). `--legacy` runs the
-stock Kibana script instead. `run-data synthetics reset`, `dev-start.sh kill <branch>` and `switch`
+stock Kibana script instead. `<env-setup-dir>/scripts/run-data.sh synthetics reset`, `dev-start.sh kill <branch>` and `switch`
 remove only the containers belonging to that instance. After an ES data reset or branch/version
-switch, re-run `run-data synthetics` (stale enrollment, pinned image version). If a user's agents
+switch, re-run `<env-setup-dir>/scripts/run-data.sh synthetics` (stale enrollment, pinned image version). If a user's agents
 vanished after Docker closed, they were `--rm` containers from the stock script — just re-run. `dev-start.sh` writes the
 same port into `xpack.fleet.fleetServerHosts` in `kibana.dev.yml` (`__FLEET_SERVER_PORT__` in the
 template). A worktree generated earlier still has `8220` there: agents then stay "Updating"/
 "Unhealthy" because they check in to another instance's Fleet Server — edit the port and restart Kibana.
-`run-data synthetics` now detects this (default `fleet_server_hosts` ≠ this instance's port): it aborts
+`<env-setup-dir>/scripts/run-data.sh synthetics` now detects this (default `fleet_server_hosts` ≠ this instance's port): it aborts
 before starting containers (and re-checks if the agent ends up unhealthy), printing the exact fix.
 The host is preconfigured, so the Fleet API returns 403 on PUT — only `kibana.dev.yml` can change it.
-Order: edit yml → `run-data synthetics reset` → restart Kibana → `run-data synthetics`.
+Order: edit yml → `<env-setup-dir>/scripts/run-data.sh synthetics reset` → restart Kibana → `<env-setup-dir>/scripts/run-data.sh synthetics`.
 
 For remote ES, it auto-reduces concurrency (payload 1000, concurrency 1,
 events-per-cycle 10) to avoid timeouts.
@@ -325,11 +327,11 @@ reversible. Monitors created by `break` are tagged with `[BREAK]` in their name
 so `fix` can clean them up.
 
 ```bash
-run-data synthetics break <scenario>    # inject a failure
-run-data synthetics fix <scenario>      # restore from a failure
-run-data synthetics break all           # chaos mode — trigger all scenarios
-run-data synthetics fix all             # full restore
-run-data synthetics break help          # list available scenarios
+<env-setup-dir>/scripts/run-data.sh synthetics break <scenario>    # inject a failure
+<env-setup-dir>/scripts/run-data.sh synthetics fix <scenario>      # restore from a failure
+<env-setup-dir>/scripts/run-data.sh synthetics break all           # chaos mode — trigger all scenarios
+<env-setup-dir>/scripts/run-data.sh synthetics fix all             # full restore
+<env-setup-dir>/scripts/run-data.sh synthetics break help          # list available scenarios
 ```
 
 Available scenarios:
@@ -337,21 +339,14 @@ Available scenarios:
 | Scenario | Break effect | Fix action |
 |----------|-------------|------------|
 | `agent-offline` | Stops synthetics agent Docker container | Restarts stopped agent containers |
-| `revision-mismatch` | Stops agent + creates monitor (policy rev diverges) | Cleans `[BREAK]` monitors + restarts agent |
-| `zero-data` | Creates monitor on private location with agent down | Cleans `[BREAK]` monitors + restarts agent |
 | `fleet-degraded` | Stops Fleet Server container | Restarts Fleet Server containers |
-| `orphaned-data` | Creates + deletes monitor (data remains in ES) | Deletes orphaned check data from ES |
-| `policy-disabled` | Disables Fleet package policy (monitor still enabled) | Re-enables disabled package policies |
-| `orphaned-policy` | Deletes monitor SO from ES (package policy remains) | Deletes package policies with no monitor |
-| `agent-unenrolled` | Force-unenrolls agent (monitors still configured) | Re-enrolls agent (full synthetics setup) |
-| `service-disabled` | Disables Synthetics service (API key invalidated) | Re-enables Synthetics service |
 
 Prerequisites: a working Synthetics setup with at least 1 private location,
-1 enrolled agent, and 1-2 monitors. Run `run-data synthetics` first to provision.
+1 enrolled agent, and 1-2 monitors. Run `<env-setup-dir>/scripts/run-data.sh synthetics` first to provision.
 
 ### Remote-only monitors for CCS testing
 
-`node generate-monitors.js --remote-only [--minimal] --elasticsearch-host <remote-es>`
+`node <env-setup-dir>/scripts/generate-monitors.js --remote-only [--minimal] --elasticsearch-host <remote-es>`
 does not call Kibana: it writes mock result docs (with stable `config_id`s, fake
 location "Remote Location", optional `--remote-kibana-url` → `kibanaUrl`) to the given
 ES only. A Kibana that has that ES configured as a remote cluster lists them as
@@ -365,7 +360,7 @@ refresh loop). Docs include a `state` object so the "Error states" tile has a va
 
 ### Heartbeat / k8s autodiscovery monitors
 
-`run-data synthetics heartbeat` provisions **Elastic Agent–run synthetics monitors
+`<env-setup-dir>/scripts/run-data.sh synthetics heartbeat` provisions **Elastic Agent–run synthetics monitors
 that have no Kibana saved object** — the "Heartbeat / autodiscovery" case. An Agent
 runs in minikube with the Kubernetes provider and `synthetics/http|tcp` inputs; it
 autodiscovers annotated Services and ships pings straight to `synthetics-*` with no
@@ -373,15 +368,15 @@ saved object. This is the input the Synthetics app's read-only heartbeat-monitor
 surfacing consumes.
 
 ```bash
-run-data synthetics heartbeat up          # one-shot: minikube → otel demo → deploy → annotate → wait → verify
-run-data synthetics heartbeat deploy      # install synthetics pkg, create scoped API key, deploy Agent
-run-data synthetics heartbeat annotate    # annotate otel-demo Services → autodiscovered monitors
-run-data synthetics heartbeat verify      # check synthetics-* pings (+ location/space fields; FRESH/STALE verdict)
-run-data synthetics heartbeat break <s>   # inject a failure: dead-key (default) | agent-down | unannotate
-run-data synthetics heartbeat fix <s>     # restore from a break scenario (same names)
-run-data synthetics heartbeat clear       # delete only ping data (monitors vanish from UI; Agent repopulates)
-run-data synthetics heartbeat status      # Agent pod + recent logs
-run-data synthetics heartbeat reset       # full teardown: delete Agent, annotations, pings, API key
+<env-setup-dir>/scripts/run-data.sh synthetics heartbeat up          # one-shot: minikube → otel demo → deploy → annotate → wait → verify
+<env-setup-dir>/scripts/run-data.sh synthetics heartbeat deploy      # install synthetics pkg, create scoped API key, deploy Agent
+<env-setup-dir>/scripts/run-data.sh synthetics heartbeat annotate    # annotate otel-demo Services → autodiscovered monitors
+<env-setup-dir>/scripts/run-data.sh synthetics heartbeat verify      # check synthetics-* pings (+ location/space fields; FRESH/STALE verdict)
+<env-setup-dir>/scripts/run-data.sh synthetics heartbeat break <s>   # inject a failure: dead-key (default) | agent-down | unannotate
+<env-setup-dir>/scripts/run-data.sh synthetics heartbeat fix <s>     # restore from a break scenario (same names)
+<env-setup-dir>/scripts/run-data.sh synthetics heartbeat clear       # delete only ping data (monitors vanish from UI; Agent repopulates)
+<env-setup-dir>/scripts/run-data.sh synthetics heartbeat status      # Agent pod + recent logs
+<env-setup-dir>/scripts/run-data.sh synthetics heartbeat reset       # full teardown: delete Agent, annotations, pings, API key
 ```
 
 **`up` handles the prerequisites for you** — it starts minikube if needed and
@@ -392,7 +387,7 @@ ES pass the superuser, and `up` reuses those creds for the otel-demo deploy too
 `HB_WAIT=<seconds>` (default 75):
 
 ```bash
-DATA_USERNAME=admin DATA_PASSWORD='<admin-pw>' run-data synthetics heartbeat up
+DATA_USERNAME=admin DATA_PASSWORD='<admin-pw>' <env-setup-dir>/scripts/run-data.sh synthetics heartbeat up
 ```
 
 The individual subcommands above assume minikube is already running and the demo
@@ -415,7 +410,7 @@ Key facts the command handles automatically:
 Full manual runbook and troubleshooting: read
 `references/heartbeat-autodiscovery.md`.
 
-### Data generated by `run-data slo`
+### Data generated by `<env-setup-dir>/scripts/run-data.sh slo`
 
 The `slo` command uses `kbn-data-forge` (`x-pack/scripts/data_forge.js`) with the
 `fake_stack` dataset and `good` event template. This generates data in the
@@ -427,7 +422,7 @@ The `slo` command uses `kbn-data-forge` (`x-pack/scripts/data_forge.js`) with th
 Data ingestion must happen **before** creating SLOs — there must be data in the
 target index first. The standard workflow is:
 
-1. Run `run-data slo` to ingest fake_stack data
+1. Run `<env-setup-dir>/scripts/run-data.sh slo` to ingest fake_stack data
 2. Create an SLO via the Kibana API (see `references/kibana-api.md`)
 
 When creating SLOs on data_forge data, ALWAYS use the **Admin Console Availability** pattern:
@@ -448,7 +443,7 @@ read `references/kibana-api.md` for endpoint details, required headers, and
 example request bodies. When making API calls:
 
 1. Read `config/kibana.dev.yml` to get the Kibana port and ES credentials
-2. Verify Kibana is ready with `~/dev-start.sh status`
+2. Verify Kibana is ready with `./dev-start.sh status`
 3. Use the `elastic` superuser for authentication
 4. Always include `kbn-xsrf: true` header
 
@@ -491,7 +486,7 @@ ES_BIND_ALL="true"   # optional, local ES only: start ES with network.host=0.0.0
 Use it **only for a single restart** when needed (e.g. macOS FSEvents limit hit, or a one-off QA boot):
 
 ```bash
-~/dev-start.sh restart feat --no-watch
+./dev-start.sh restart feat --no-watch
 ```
 
 This passes `--no-watch` to `yarn start` for that restart only; the next normal `restart feat` picks up hot-reload again.
@@ -500,7 +495,7 @@ This passes `--no-watch` to `yarn start` for that restart only; the next normal 
 
 ### config/kibana.dev.yml
 
-Per-worktree Kibana config. Generated from `kibana.dev.yml.template` (local ES)
+Per-worktree Kibana config. Generated from `config/kibana.dev.yml.template` (local ES)
 or from `~/.kibana-remote-es.yml` (remote ES). Contains server port, ES hosts,
 and any custom Kibana settings (logging, feature flags, etc.).
 
@@ -561,7 +556,7 @@ Never use made-up service names or assume local index patterns when connected to
 ## First-time setup
 
 ```bash
-~/dev-start.sh setup                    # config wizard: paths, ports, symlinks
-~/dev-start.sh switch feature/my-branch # set your first feature branch
-~/dev-start.sh                          # start everything
+./dev-start.sh setup                    # config wizard: paths, ports
+./dev-start.sh switch feature/my-branch # set your first feature branch
+./dev-start.sh                          # start everything
 ```
