@@ -14,15 +14,17 @@ source "$_SELF_DIR/test-helpers.sh"
 # ── Setup: source functions from dev-start.sh ─────────────
 # We source just the functions we need, not the whole script
 # (which would trigger the router at the bottom)
-TEMPLATE="$PROJECT_DIR/kibana.dev.yml.template"
+# Use the tracked example, not the gitignored local template (it holds secrets and may
+# be missing or customised), so the tests behave the same on every machine and in CI.
+TEMPLATE="$PROJECT_DIR/kibana.dev.yml.template.example"
 
 # Colors needed by the functions
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-BLUE='\033[0;34m'
-YELLOW='\033[1;33m'
-BOLD='\033[1m'
-NC='\033[0m'
+RED=$'\033[0;31m'
+GREEN=$'\033[0;32m'
+BLUE=$'\033[0;34m'
+YELLOW=$'\033[1;33m'
+BOLD=$'\033[1m'
+NC=$'\033[0m'
 
 # Extract functions from dev-start.sh
 eval "$(sed -n '/^generate_kibana_dev_yml()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
