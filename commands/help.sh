@@ -13,6 +13,7 @@ print_help() {
   echo "    ${GREEN}--with-main${NC}                            Also start kibana-main (or set START_MAIN=true in ~/.kibana-dev.conf)"
   echo "    ${GREEN}switch <branch> [--remote|--serverless]${NC} Switch kibana-feat to a branch (--serverless[=oblt|security|es], default oblt)"
   echo "    ${GREEN}new <branch> [--full] [--remote|--serverless]${NC}  Create worktree + hotfix session"
+  echo "    ${GREEN}new --pr <number|url> [--fork]${NC}  Review a colleague's PR (--fork: add their fork, push back)"
   echo "    ${GREEN}attach <branch>${NC}                        Attach to an existing session"
   echo "    ${GREEN}kill <branch>${NC}                          Kill session + remove worktree (asks to delete its ES data; --keep-data / --delete-data)"
   echo "    ${GREEN}kill-all${NC}                               Kill ALL kibana-* sessions"

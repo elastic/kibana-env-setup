@@ -67,7 +67,7 @@ fi
 # ── Load ──────────────────────────────────────────────────
 # lib/ is loaded in a fixed order (config first, as in the original single file, then colors);
 # commands/ only define functions, so their order does not matter.
-for _f in config colors state ports kibana-config docker versions tmux servers; do
+for _f in config colors state ports kibana-config docker versions tmux servers pr-fetch; do
   source "$DEV_START_DIR/lib/$_f.sh"
 done
 for _f in "$DEV_START_DIR"/commands/*.sh; do

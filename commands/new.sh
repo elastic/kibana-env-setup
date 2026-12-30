@@ -5,22 +5,39 @@
 # ============================================================
 
 cmd_new() {
-  local branch="" mode="--lightweight" use_remote=false SERVERLESS_TYPE="" custom_name=""
+  local branch="" mode="--lightweight" use_remote=false SERVERLESS_TYPE="" custom_name="" pr_ref="" use_fork=false pr_num=""
 
-  # Parse arguments: branch name, --full, --remote, --serverless[=type], --name=<dir>
+  # Parse arguments: branch name, --full, --remote, --serverless[=type], --name=<dir>, --pr <n|url>, --fork
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --full)   mode="--full"; shift ;;
       --remote) use_remote=true; shift ;;
       --name=*) custom_name="${1#--name=}"; shift ;;
+      --pr=*)   pr_ref="${1#--pr=}"; shift ;;
+      --pr)     pr_ref="$2"; shift; [[ $# -gt 0 ]] && shift ;;
+      --fork)   use_fork=true; shift ;;
       --serverless|--serverless=*) parse_serverless_flag "$1" || exit 1; shift ;;
       *)        branch="$1"; shift ;;
     esac
   done
 
+  # --pr: the branch name comes from the PR (looked up first, fetched later with the branch check below)
+  if [[ -n "$pr_ref" ]]; then
+    if [[ -n "$branch" ]]; then
+      echo "${RED}Error:${NC} Give either a branch name or --pr, not both."
+      exit 1
+    fi
+    pr_num=$(parse_pr_ref "$pr_ref") || {
+      echo "${RED}Error:${NC} '$pr_ref' is not a PR number or a github.com/.../pull/<n> URL."
+      exit 1
+    }
+    resolve_pr "$pr_num" || exit 1
+    branch="$PR_BRANCH"
+  fi
+
   if [[ -z "$branch" ]]; then
-    echo "${RED}Error:${NC} Please provide a branch name."
-    echo "  Usage: ${GREEN}./dev-start.sh new <branch> [--full] [--remote | --serverless[=oblt|security|es]]${NC}"
+    echo "${RED}Error:${NC} Please provide a branch name or --pr <number>."
+    echo "  Usage: ${GREEN}./dev-start.sh new <branch> | --pr <number|url> [--fork] [--full] [--remote | --serverless[=oblt|security|es]]${NC}"
     exit 1
   fi
   if [[ "$use_remote" == true && -n "$SERVERLESS_TYPE" ]]; then
@@ -45,6 +62,10 @@ cmd_new() {
   if [[ -n "$SERVERLESS_TYPE" ]]; then
     ensure_no_other_serverless_es "-" || exit 1
   fi
+
+  # A colleague's PR (--pr, or an open PR whose head branch matches): fetch it into a local branch first
+  # (--fork also adds the author's fork as a remote and tracks it, so you can push back)
+  prepare_pr_branch "$branch" "$pr_num" "$use_fork" || exit 1
 
   # Auto-create branch from upstream main if it doesn't exist locally or on origin
   if ! git -C "$KIBANA_MAIN_DIR" rev-parse --verify "$branch" &>/dev/null && \

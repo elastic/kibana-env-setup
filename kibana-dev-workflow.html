@@ -1265,7 +1265,8 @@ elasticsearch.password: "changeme"</pre>
       <div class="flow-body">
         <div class="flow-title">Review a colleague's PR (needs to run)</div>
         <div class="flow-desc">Spin up a lightweight session on its own port alongside your running kibana-feat. Reuses existing worktree if already checked out. Kill it cleanly when done.</div>
-        <span class="code-inline">./dev-start.sh new feat/colleague-branch</span><br><br>
+        <span class="code-inline">./dev-start.sh new --pr 312797</span> &nbsp;fetches the PR head, review only<br><br>
+        <span class="code-inline">./dev-start.sh new --pr 312797 --fork</span> &nbsp;also adds the author's fork and tracks their branch, so <span class="code-inline">git push</span> goes to it<br><br>
         <span class="code-inline">./dev-start.sh kill colleague-branch</span>
       </div>
     </div>
@@ -1310,6 +1311,7 @@ elasticsearch.password: "changeme"</pre>
       <div class="cmd-row"><span class="cmd-text" style="color:var(--green)">./dev-start.sh switch &lt;branch&gt;</span><span class="cmd-desc">switch feat to new branch (local ES)</span></div>
       <div class="cmd-row"><span class="cmd-text" style="color:var(--green)">./dev-start.sh switch &lt;branch&gt; --remote</span><span class="cmd-desc">switch with remote ES (reads ~/.kibana-remote-es.yml)</span></div>
       <div class="cmd-row"><span class="cmd-text" style="color:var(--green)">./dev-start.sh new &lt;branch&gt;</span><span class="cmd-desc">spin up a temporary session for any branch (PR review, hotfix, testing)</span></div>
+      <div class="cmd-row"><span class="cmd-text" style="color:var(--green)">./dev-start.sh new --pr &lt;number|url&gt; [--fork]</span><span class="cmd-desc">review a colleague's PR; --fork adds their fork so you can push back (needs gh)</span></div>
       <div class="cmd-row"><span class="cmd-text" style="color:var(--green)">./dev-start.sh new &lt;branch&gt; --remote</span><span class="cmd-desc">temporary session with remote ES</span></div>
       <div class="cmd-row"><span class="cmd-text" style="color:var(--green)">./dev-start.sh switch|new &lt;branch&gt; --serverless[=oblt|security|es]</span><span class="cmd-desc">serverless build — Docker ES over HTTPS (<code>yarn es serverless</code>) + <code>yarn serverless-&lt;type&gt;</code>; one serverless session at a time — refuses if another session's serverless ES is running (<code>SERVERLESS_TAKEOVER=true</code> overrides and also stops the old session's Kibana) (passes <code>--uiam-ephemeral-token-expiration=PT5M</code> to work around a Kibana empty-default bug). Memory-heavy: <code>list</code> shows a memory summary and warns</span></div>
       <div class="cmd-row"><span class="cmd-text" style="color:var(--green)">./dev-start.sh new &lt;branch&gt; --full</span><span class="cmd-desc">create full session</span></div>

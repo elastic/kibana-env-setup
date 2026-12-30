@@ -110,10 +110,14 @@ Ctrl-a s  →  select another session (kibana-feat, kibana-main if started)
 **Review a colleague's PR:**
 
 ```bash
-./dev-start.sh new feat/colleague-branch
+./dev-start.sh new --pr 312797            # PR number or URL: fetches the PR head (snapshot, review only)
+./dev-start.sh new --pr 312797 --fork     # also adds the author's fork as a git remote and tracks their branch, so `git push` goes to it
+./dev-start.sh new colleague-branch       # by name: offers the matching open PR, or creates the branch from upstream/main
 # when done:
 ./dev-start.sh kill colleague-branch
 ```
+
+Needs the GitHub CLI (`gh auth login`). `switch` takes the same `--pr` / `--fork` flags. A local branch with the same name that has diverged from the PR is never overwritten. Pushing to the author's branch needs write access to their fork (the PR's "Allow edits from maintainers").
 
 **Start a new feature:**
 

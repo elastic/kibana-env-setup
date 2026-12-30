@@ -139,6 +139,7 @@ Run all commands as `./dev-start.sh <command>` from the kibana-env-setup folder 
 | *(no args)* | Start/attach kibana-feat (creates the session if missing; starts ES + Kibana if the session exists but they are stopped) + auto-recover orphaned worktrees. `--with-main` (or `START_MAIN=true` in `~/.kibana-dev.conf`) also starts kibana-main |
 | `switch <branch> [--remote\|--serverless[=oblt\|security\|es]]` | **Destructive** — kills kibana-feat, removes its worktree, creates a new one |
 | `new <branch> [--full] [--remote\|--serverless[=type]]` | **Non-destructive** — creates an additional session alongside existing ones |
+| `switch\|new --pr <number\|url> [--fork]` | Review a colleague's PR. Fetches the PR head into a local branch (snapshot). `--fork` adds the author's fork as a remote and tracks their branch so `git push` goes to it. `new <branch>` offers a matching open PR before falling back to creating the branch from upstream/main. Needs `gh` |
 | `switch\|new <branch> --name=<dir>` | Custom worktree folder name (one plain name: letters, digits, `.` `_` `-`). An existing folder is reused only if it's a worktree on that branch; otherwise the command stops before changing anything |
 | `attach <branch>` | Attach to an existing session without starting anything |
 | `kill <branch>` | Kill session + remove worktree, then asks whether to delete its ES data (default yes; `--keep-data` / `--delete-data` skip the question) |
