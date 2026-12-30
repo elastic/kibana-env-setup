@@ -38,7 +38,7 @@ cmd_doctor() {
   if [[ -f "$KIBANA_DEV_CONF" ]]; then
     _dr_ok "config file $KIBANA_DEV_CONF"
   else
-    _dr_warn "no config file (defaults are used)" "./dev-start.sh setup"
+    _dr_warn "no config file (defaults are used)" "${DEV_START_CMD:-./dev-start.sh} setup"
   fi
   if [[ -f "$TEMPLATE" ]]; then
     _dr_ok "template config/$(basename "$TEMPLATE")"
@@ -66,10 +66,10 @@ cmd_doctor() {
     if [[ -d "$FEAT_DIR" && "$(git -C "$FEAT_DIR" rev-parse --is-inside-work-tree 2>/dev/null)" == "true" ]]; then
       _dr_ok "feat worktree: $FEAT_BRANCH"
     else
-      _dr_fail "feat worktree for $FEAT_BRANCH is missing: $FEAT_DIR" "./dev-start.sh switch $FEAT_BRANCH"
+      _dr_fail "feat worktree for $FEAT_BRANCH is missing: $FEAT_DIR" "${DEV_START_CMD:-./dev-start.sh} switch $FEAT_BRANCH"
     fi
   else
-    _dr_warn "no feature branch yet" "./dev-start.sh switch <your-branch>"
+    _dr_warn "no feature branch yet" "${DEV_START_CMD:-./dev-start.sh} switch <your-branch>"
   fi
 
   # Node: each checkout asks for its own version in .nvmrc. kbn-start.sh installs a missing one
@@ -134,13 +134,13 @@ cmd_doctor() {
   [[ -d "$probe" ]] || probe="$HOME"
   free_gb=$(df -Pk "$probe" 2>/dev/null | awk 'NR==2 {printf "%d", $4 / 1048576}')
   if [[ -n "$free_gb" && "$free_gb" -lt 15 ]]; then
-    _dr_warn "only ${free_gb} GB free next to $probe (a Kibana checkout plus ES snapshots need more)" "./dev-start.sh clean --orphans, and docker image prune -a"
+    _dr_warn "only ${free_gb} GB free next to $probe (a Kibana checkout plus ES snapshots need more)" "${DEV_START_CMD:-./dev-start.sh} clean --orphans, and docker image prune -a"
   else
     _dr_ok "${free_gb:-?} GB free"
   fi
   if [[ -d "$ES_DATA_BASE" ]]; then
     data_size=$(du -sh "$ES_DATA_BASE" 2>/dev/null | awk '{print $1}')
-    _dr_ok "ES data folders use $data_size ($ES_DATA_BASE); ./dev-start.sh clean --orphans removes unused ones"
+    _dr_ok "ES data folders use $data_size ($ES_DATA_BASE); ${DEV_START_CMD:-./dev-start.sh} clean --orphans removes unused ones"
   fi
 
   echo ""

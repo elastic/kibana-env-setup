@@ -118,7 +118,7 @@ cmd_status() {
 
   if [[ "$has_sessions" == false ]]; then
     echo "  ${YELLOW}No active sessions found.${NC}"
-    echo "  Start with: ${GREEN}./dev-start.sh${NC}"
+    echo "  Start with: ${GREEN}${DEV_START_CMD:-./dev-start.sh}${NC}"
   fi
 
   echo ""

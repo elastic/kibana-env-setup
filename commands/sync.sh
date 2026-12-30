@@ -78,7 +78,7 @@ cmd_sync() {
         source "$STATE_FILE"
         sync_one "kibana-feat ($FEAT_BRANCH)" "$FEAT_DIR" "$FEAT_KIBANA_PORT" "$FEAT_ES_PORT"
       else
-        echo "${RED}Error:${NC} No feat state found. Run ${GREEN}./dev-start.sh switch <branch>${NC} first."
+        echo "${RED}Error:${NC} No feat state found. Run ${GREEN}${DEV_START_CMD:-./dev-start.sh} switch <branch>${NC} first."
         return 1
       fi
       ;;
@@ -134,7 +134,7 @@ cmd_sync() {
 
   if [[ $synced -gt 0 ]]; then
     echo ""
-    echo "${GREEN}✓${NC} Synced $synced session(s). Run ${GREEN}./dev-start.sh restart <session>${NC} to apply."
+    echo "${GREEN}✓${NC} Synced $synced session(s). Run ${GREEN}${DEV_START_CMD:-./dev-start.sh} restart <session>${NC} to apply."
   fi
   echo ""
 }

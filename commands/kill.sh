@@ -18,13 +18,13 @@ offer_delete_es_data() {
     delete) ;;
     *)
       if [[ ! -t 0 ]]; then
-        echo "${YELLOW}↩${NC} Kept ES data: $dir ($size). Delete it with: ./dev-start.sh clean $name"
+        echo "${YELLOW}↩${NC} Kept ES data: $dir ($size). Delete it with: ${DEV_START_CMD:-./dev-start.sh} clean $name"
         return 0
       fi
       printf "  Also delete its ES data (%s)? [Y/n]: " "$size"
       read -r answer
       if [[ "$answer" == [nN]* ]]; then
-        echo "${YELLOW}↩${NC} Kept ES data: $dir. Delete it later with: ./dev-start.sh clean $name"
+        echo "${YELLOW}↩${NC} Kept ES data: $dir. Delete it later with: ${DEV_START_CMD:-./dev-start.sh} clean $name"
         return 0
       fi ;;
   esac

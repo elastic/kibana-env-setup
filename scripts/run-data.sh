@@ -769,7 +769,7 @@ except: pass
 
         echo ""
         echo "✅  Fleet + Synthetics state cleared. Restart Kibana so preconfiguration runs fresh:"
-        echo "    ./dev-start.sh restart main    # or feat, or <branch>"
+        echo "    ${DEV_START_CMD:-./dev-start.sh} restart main    # or feat, or <branch>"
         ;;
       monitors)
         echo "🖥  Creating Synthetics monitors + mock data..."

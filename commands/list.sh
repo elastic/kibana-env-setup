@@ -38,7 +38,7 @@ cmd_list() {
     printf "  %-30s →  Kibana :%-6s  ES %s\n" \
       "kibana-feat ($FEAT_BRANCH)" "${feat_k_port:-$FEAT_KIBANA_PORT}" "$feat_es_display"
   else
-    printf "  %-30s →  ${YELLOW}not configured — run: ./dev-start.sh switch <branch>${NC}\n" "kibana-feat"
+    printf "  %-30s →  ${YELLOW}not configured — run: ${DEV_START_CMD:-./dev-start.sh} switch <branch>${NC}\n" "kibana-feat"
   fi
 
   # Declare before the loop — zsh prints values if `local` is re-run on an
@@ -67,10 +67,10 @@ cmd_list() {
     chk_main_k=$(grep -E "^ *port:" "$KIBANA_MAIN_DIR/config/kibana.dev.yml" 2>/dev/null | head -1 | awk '{print $2}')
     chk_main_es=$(grep -E "^ *- \"?https?://localhost:" "$KIBANA_MAIN_DIR/config/kibana.dev.yml" 2>/dev/null | head -1 | sed 's|.*://localhost:||' | tr -d ' "')
     if [[ -n "$chk_main_k" && "$chk_main_k" != "$MAIN_KIBANA_PORT" ]]; then
-      warnings+=("kibana-main: kibana.dev.yml has Kibana port $chk_main_k but expected $MAIN_KIBANA_PORT — fix: manually update to $MAIN_KIBANA_PORT or delete the file and re-run: ./dev-start.sh")
+      warnings+=("kibana-main: kibana.dev.yml has Kibana port $chk_main_k but expected $MAIN_KIBANA_PORT — fix: manually update to $MAIN_KIBANA_PORT or delete the file and re-run: ${DEV_START_CMD:-./dev-start.sh}")
     fi
     if [[ -n "$chk_main_es" && "$chk_main_es" != "$MAIN_ES_PORT" ]]; then
-      warnings+=("kibana-main: kibana.dev.yml has ES port $chk_main_es but expected $MAIN_ES_PORT — fix: manually update to $MAIN_ES_PORT or delete the file and re-run: ./dev-start.sh")
+      warnings+=("kibana-main: kibana.dev.yml has ES port $chk_main_es but expected $MAIN_ES_PORT — fix: manually update to $MAIN_ES_PORT or delete the file and re-run: ${DEV_START_CMD:-./dev-start.sh}")
     fi
   fi
 
@@ -81,10 +81,10 @@ cmd_list() {
       existing_k=$(grep -E "^ *port:" "$FEAT_DIR/config/kibana.dev.yml" 2>/dev/null | head -1 | awk '{print $2}')
       existing_es=$(grep -E "^ *- \"?https?://localhost:" "$FEAT_DIR/config/kibana.dev.yml" 2>/dev/null | head -1 | sed 's|.*://localhost:||' | tr -d ' "')
       if [[ -n "$existing_k" && "$existing_k" != "$FEAT_KIBANA_PORT" ]]; then
-        warnings+=("kibana-feat: kibana.dev.yml has Kibana port $existing_k but expected $FEAT_KIBANA_PORT — run: ./dev-start.sh switch $FEAT_BRANCH")
+        warnings+=("kibana-feat: kibana.dev.yml has Kibana port $existing_k but expected $FEAT_KIBANA_PORT — run: ${DEV_START_CMD:-./dev-start.sh} switch $FEAT_BRANCH")
       fi
       if [[ -n "$existing_es" && "$existing_es" != "$FEAT_ES_PORT" ]]; then
-        warnings+=("kibana-feat: kibana.dev.yml has ES port $existing_es but expected $FEAT_ES_PORT — run: ./dev-start.sh switch $FEAT_BRANCH")
+        warnings+=("kibana-feat: kibana.dev.yml has ES port $existing_es but expected $FEAT_ES_PORT — run: ${DEV_START_CMD:-./dev-start.sh} switch $FEAT_BRANCH")
       fi
     fi
   fi

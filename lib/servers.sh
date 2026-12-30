@@ -82,7 +82,7 @@ watch_session_launch() {
     echo ""
     echo "${RED}✗${NC} Kibana did not start. The session says:"
     echo "$errors" | sed 's/^/    /'
-    echo "  Fix that, then run ${GREEN}./dev-start.sh restart $target${NC} again."
+    echo "  Fix that, then run ${GREEN}${DEV_START_CMD:-./dev-start.sh} restart $target${NC} again."
     return 1
   fi
 }

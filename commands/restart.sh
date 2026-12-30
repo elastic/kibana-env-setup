@@ -28,13 +28,13 @@ cmd_restart() {
   if [[ -z "$target" ]]; then
     echo "${RED}Error:${NC} Please specify which session to restart."
     echo ""
-    echo "  Usage: ${GREEN}./dev-start.sh restart main|feat|<branch> [--no-watch]${NC}"
+    echo "  Usage: ${GREEN}${DEV_START_CMD:-./dev-start.sh} restart main|feat|<branch> [--no-watch]${NC}"
     echo ""
     echo "  Examples:"
-    echo "    ${GREEN}./dev-start.sh restart feat${NC}"
-    echo "    ${GREEN}./dev-start.sh restart feat --no-watch${NC}   # skip file watcher (QA / FSEvents workaround)"
-    echo "    ${GREEN}./dev-start.sh restart main${NC}"
-    echo "    ${GREEN}./dev-start.sh restart slo-crash${NC}"
+    echo "    ${GREEN}${DEV_START_CMD:-./dev-start.sh} restart feat${NC}"
+    echo "    ${GREEN}${DEV_START_CMD:-./dev-start.sh} restart feat --no-watch${NC}   # skip file watcher (QA / FSEvents workaround)"
+    echo "    ${GREEN}${DEV_START_CMD:-./dev-start.sh} restart main${NC}"
+    echo "    ${GREEN}${DEV_START_CMD:-./dev-start.sh} restart slo-crash${NC}"
     return 1
   fi
 
@@ -47,7 +47,7 @@ cmd_restart() {
     found=$(session_for_dir "$target")
     if [[ -z "$found" ]]; then
       echo "${RED}Error:${NC} No tmux session runs the worktree $target."
-      echo "  Create one with ${GREEN}./dev-start.sh new <branch>${NC} or see ${GREEN}./dev-start.sh list${NC}."
+      echo "  Create one with ${GREEN}${DEV_START_CMD:-./dev-start.sh} new <branch>${NC} or see ${GREEN}${DEV_START_CMD:-./dev-start.sh} list${NC}."
       return 1
     fi
     case "$found" in
@@ -70,7 +70,7 @@ cmd_restart() {
         source "$STATE_FILE"
         dir="$FEAT_DIR"
       else
-        echo "${RED}Error:${NC} No feat state found. Run ${GREEN}./dev-start.sh switch <branch>${NC} first."
+        echo "${RED}Error:${NC} No feat state found. Run ${GREEN}${DEV_START_CMD:-./dev-start.sh} switch <branch>${NC} first."
         return 1
       fi
       ;;
@@ -86,7 +86,7 @@ cmd_restart() {
   # Verify the session exists
   if ! tmux has-session -t "$session" 2>/dev/null; then
     echo "${RED}Error:${NC} Session '$session' is not running."
-    echo "  Check active sessions with: ${GREEN}./dev-start.sh list${NC}"
+    echo "  Check active sessions with: ${GREEN}${DEV_START_CMD:-./dev-start.sh} list${NC}"
     return 1
   fi
 

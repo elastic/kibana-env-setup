@@ -83,11 +83,11 @@ cmd_clean() {
     fi
     echo ""
     echo "Usage:"
-    echo "  ${GREEN}./dev-start.sh clean main${NC}     → delete main-cluster data"
-    echo "  ${GREEN}./dev-start.sh clean feat${NC}     → delete feat worktree data"
-    echo "  ${GREEN}./dev-start.sh clean <name>${NC}   → delete specific data folder"
-    echo "  ${GREEN}./dev-start.sh clean --orphans${NC} → list data no worktree or session uses, then ask to delete"
-    echo "  ${GREEN}./dev-start.sh clean all${NC}      → delete ALL ES data"
+    echo "  ${GREEN}${DEV_START_CMD:-./dev-start.sh} clean main${NC}     → delete main-cluster data"
+    echo "  ${GREEN}${DEV_START_CMD:-./dev-start.sh} clean feat${NC}     → delete feat worktree data"
+    echo "  ${GREEN}${DEV_START_CMD:-./dev-start.sh} clean <name>${NC}   → delete specific data folder"
+    echo "  ${GREEN}${DEV_START_CMD:-./dev-start.sh} clean --orphans${NC} → list data no worktree or session uses, then ask to delete"
+    echo "  ${GREEN}${DEV_START_CMD:-./dev-start.sh} clean all${NC}      → delete ALL ES data"
     echo ""
     return
   fi
@@ -103,7 +103,7 @@ cmd_clean() {
         folder_name=$(echo "$FEAT_BRANCH" | sed 's|.*/||')
       else
         echo "${RED}Error:${NC} No feat state found. Provide the folder name directly."
-        echo "  Run ${GREEN}./dev-start.sh clean${NC} to see available folders."
+        echo "  Run ${GREEN}${DEV_START_CMD:-./dev-start.sh} clean${NC} to see available folders."
         return 1
       fi
       ;;
@@ -139,6 +139,6 @@ cmd_clean() {
     echo "${GREEN}✓${NC} Deleted $data_dir — ES will start with a fresh cluster."
   else
     echo "${YELLOW}⚠${NC} No data folder found at $data_dir"
-    echo "  Run ${GREEN}./dev-start.sh clean${NC} to see available folders."
+    echo "  Run ${GREEN}${DEV_START_CMD:-./dev-start.sh} clean${NC} to see available folders."
   fi
 }

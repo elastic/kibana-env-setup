@@ -52,7 +52,7 @@ cmd_stop() {
       sessions=$(session_for_dir "$target")
       if [[ -z "$sessions" ]]; then
         echo "${RED}Error:${NC} No tmux session runs the worktree $target."
-        echo "  Create one with ${GREEN}./dev-start.sh new <branch>${NC} or see ${GREEN}./dev-start.sh list${NC}."
+        echo "  Create one with ${GREEN}${DEV_START_CMD:-./dev-start.sh} new <branch>${NC} or see ${GREEN}${DEV_START_CMD:-./dev-start.sh} list${NC}."
         return 1
       fi
       ;;
@@ -66,7 +66,7 @@ cmd_stop() {
 
   for s in $(printf '%s\n' "$sessions"); do
     if ! tmux has-session -t "$s" 2>/dev/null; then
-      echo "${YELLOW}⚠${NC} Session $s is not running. See ${GREEN}./dev-start.sh list${NC}."
+      echo "${YELLOW}⚠${NC} Session $s is not running. See ${GREEN}${DEV_START_CMD:-./dev-start.sh} list${NC}."
       continue
     fi
     dir=$(session_dir "$s")
@@ -92,7 +92,7 @@ cmd_stop() {
   echo ""
   echo "${GREEN}✓${NC} Stopped $stopped session(s)$([[ $already -gt 0 ]] && echo ", $already already stopped")."
   if [[ $stopped -gt 0 ]]; then
-    echo "  The tmux sessions, worktrees and data stay. Start again with ${GREEN}./dev-start.sh restart <main|feat|branch>${NC}"
-    echo "  (or plain ${GREEN}./dev-start.sh${NC} for kibana-feat)."
+    echo "  The tmux sessions, worktrees and data stay. Start again with ${GREEN}${DEV_START_CMD:-./dev-start.sh} restart <main|feat|branch>${NC}"
+    echo "  (or plain ${GREEN}${DEV_START_CMD:-./dev-start.sh}${NC} for kibana-feat)."
   fi
 }

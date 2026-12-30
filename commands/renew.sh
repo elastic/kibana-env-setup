@@ -36,7 +36,7 @@ offer_cluster_create() {
   if [[ -z "$new_cluster" ]]; then
     echo "${YELLOW}⚠${NC}  Could not parse the new cluster name from oblt-cli output."
     echo "  Once the cluster is ready, run:"
-    echo "    ${GREEN}./dev-start.sh renew --cluster-name <name> --save${NC}"
+    echo "    ${GREEN}${DEV_START_CMD:-./dev-start.sh} renew --cluster-name <name> --save${NC}"
     return 1
   fi
 
@@ -45,7 +45,7 @@ offer_cluster_create() {
 
   echo ""
   echo "  ${YELLOW}⏳${NC} Cluster is provisioning — you'll get a Slack notification when it's ready."
-  echo "  Then run: ${GREEN}./dev-start.sh renew${NC}"
+  echo "  Then run: ${GREEN}${DEV_START_CMD:-./dev-start.sh} renew${NC}"
   return 0
 }
 
@@ -276,7 +276,7 @@ cmd_renew() {
       --save)         save_config=true; shift ;;
       *)
         echo "${RED}Error:${NC} Unknown argument '$1'"
-        echo "  Usage: ${GREEN}./dev-start.sh renew [--cluster-name <name>] [--session <target>] [--save]${NC}"
+        echo "  Usage: ${GREEN}${DEV_START_CMD:-./dev-start.sh} renew [--cluster-name <name>] [--session <target>] [--save]${NC}"
         return 1
         ;;
     esac
@@ -304,7 +304,7 @@ cmd_renew() {
         echo "    $c"
       done
       echo ""
-      echo "  Specify which one: ${GREEN}./dev-start.sh renew --cluster-name <name>${NC}"
+      echo "  Specify which one: ${GREEN}${DEV_START_CMD:-./dev-start.sh} renew --cluster-name <name>${NC}"
       return 1
     fi
   fi
@@ -369,7 +369,7 @@ cmd_renew() {
         echo "    ${GREEN}$c${NC}"
       done
       echo ""
-      echo "  Run: ${GREEN}./dev-start.sh renew --cluster-name <name>${NC}"
+      echo "  Run: ${GREEN}${DEV_START_CMD:-./dev-start.sh} renew --cluster-name <name>${NC}"
       return 1
     fi
 
@@ -394,7 +394,7 @@ cmd_renew() {
   # Save cluster name to config if requested
   if [[ "$save_config" == true ]]; then
     save_cluster_name_to_conf "$cluster_name"
-    echo "  Next time you can just run: ${GREEN}./dev-start.sh renew${NC}"
+    echo "  Next time you can just run: ${GREEN}${DEV_START_CMD:-./dev-start.sh} renew${NC}"
   fi
 
   # Regenerate kibana.dev.yml for active remote sessions
@@ -523,11 +523,11 @@ cmd_renew() {
         echo "  ${BLUE}↳${NC} $s"
       done
       echo ""
-      echo "  Run ${GREEN}./dev-start.sh restart <session>${NC} to pick up the new credentials."
+      echo "  Run ${GREEN}${DEV_START_CMD:-./dev-start.sh} restart <session>${NC} to pick up the new credentials."
     elif [[ -n "$session_filter" && ${#skipped[@]} -eq 0 && ${#up_to_date[@]} -eq 0 ]]; then
       echo ""
       echo "${YELLOW}⚠${NC}  No remote session matched '${session_filter}'."
-      echo "  Is it currently using remote ES?  Check with: ${GREEN}./dev-start.sh list${NC}"
+      echo "  Is it currently using remote ES?  Check with: ${GREEN}${DEV_START_CMD:-./dev-start.sh} list${NC}"
     fi
 
     if [[ ${#skipped[@]} -gt 0 ]]; then
@@ -606,11 +606,11 @@ cmd_renew() {
       echo "  The cluster may be down or destroyed."
       echo "  Check with: ${GREEN}oblt-cli cluster list${NC}"
       echo "  Destroy:    ${GREEN}oblt-cli cluster destroy --cluster-name $cluster_name${NC}"
-      echo "  Create new: ${GREEN}./dev-start.sh renew${NC}  (after destroying the old one)"
+      echo "  Create new: ${GREEN}${DEV_START_CMD:-./dev-start.sh} renew${NC}  (after destroying the old one)"
     fi
   fi
 
   echo ""
   echo "${GREEN}Done!${NC} Use ${GREEN}--remote${NC} to connect:"
-  echo "  ${GREEN}./dev-start.sh switch <branch> --remote${NC}"
+  echo "  ${GREEN}${DEV_START_CMD:-./dev-start.sh} switch <branch> --remote${NC}"
 }

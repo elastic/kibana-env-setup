@@ -16,8 +16,8 @@ cmd_attach() {
 
   if ! tmux has-session -t "$session" 2>/dev/null; then
     echo "${RED}Error:${NC} No session found for '$branch' (looked for '$session')."
-    echo "  Run ${GREEN}./dev-start.sh list${NC} to see active sessions."
-    echo "  Run ${GREEN}./dev-start.sh new $branch${NC} to create one."
+    echo "  Run ${GREEN}${DEV_START_CMD:-./dev-start.sh} list${NC} to see active sessions."
+    echo "  Run ${GREEN}${DEV_START_CMD:-./dev-start.sh} new $branch${NC} to create one."
     exit 1
   fi
 

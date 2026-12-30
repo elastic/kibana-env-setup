@@ -63,6 +63,17 @@ if [[ ! -d "$DEV_START_DIR/lib" || ! -d "$DEV_START_DIR/commands" ]]; then
   echo "dev-start.sh: lib/ and commands/ must sit next to it ($DEV_START_DIR). Is the folder complete?" >&2
   exit 1
 fi
+# DEV_START_CMD is how to spell this script in hints. A script cannot see shell aliases, so
+# look for the kdev alias (written by setup) in ~/.zshrc and point to this script. Otherwise
+# "./dev-start.sh" only works from its own folder, so from anywhere else show the full path
+# (home shortened to ~).
+if [[ -f "$HOME/.zshrc" ]] && grep -Eq "^[[:space:]]*alias[[:space:]]+kdev=.*dev-start\.sh" "$HOME/.zshrc"; then
+  DEV_START_CMD="kdev"
+elif [[ "$PWD" == "$DEV_START_DIR" ]]; then
+  DEV_START_CMD="./dev-start.sh"
+else
+  DEV_START_CMD="${DEV_START_DIR/#$HOME/~}/dev-start.sh"
+fi
 
 # ── Load ──────────────────────────────────────────────────
 # lib/ is loaded in a fixed order (config first, as in the original single file, then colors);
@@ -80,7 +91,7 @@ unset _f
 if [[ ! -f "$KIBANA_DEV_CONF" && "${1:-main}" != "setup" && "${1:-main}" != "renew" && "${1:-main}" != "restart" && "${1:-main}" != "help" && "${1:-main}" != "doctor" && "${1:-}" != "--help" ]]; then
   echo ""
   echo "${YELLOW}⚠${NC}  No config file found. Run the setup wizard to configure paths and ports:"
-  echo "     ${GREEN}./dev-start.sh setup${NC}"
+  echo "     ${GREEN}${DEV_START_CMD} setup${NC}"
   echo ""
   echo "   Using defaults for now. Press Ctrl-C to cancel, or wait to continue..."
   sleep 3

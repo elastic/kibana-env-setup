@@ -37,7 +37,7 @@ cmd_new() {
 
   if [[ -z "$branch" ]]; then
     echo "${RED}Error:${NC} Please provide a branch name or --pr <number>."
-    echo "  Usage: ${GREEN}./dev-start.sh new <branch> | --pr <number|url> [--fork] [--full] [--remote | --serverless[=oblt|security|es]]${NC}"
+    echo "  Usage: ${GREEN}${DEV_START_CMD:-./dev-start.sh} new <branch> | --pr <number|url> [--fork] [--full] [--remote | --serverless[=oblt|security|es]]${NC}"
     exit 1
   fi
   if [[ "$use_remote" == true && -n "$SERVERLESS_TYPE" ]]; then

@@ -8,9 +8,9 @@ load_feat_state() {
   if [[ ! -f "$STATE_FILE" ]]; then
     echo "${RED}Error:${NC} No feat state found. Run this first:"
     echo ""
-    echo "  ${GREEN}./dev-start.sh switch <your-feature-branch>${NC}"
+    echo "  ${GREEN}${DEV_START_CMD:-./dev-start.sh} switch <your-feature-branch>${NC}"
     echo ""
-    echo "  Example: ./dev-start.sh switch feature/slo-filters"
+    echo "  Example: ${DEV_START_CMD:-./dev-start.sh} switch feature/slo-filters"
     exit 1
   fi
   source "$STATE_FILE"
