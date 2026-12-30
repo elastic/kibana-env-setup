@@ -183,7 +183,7 @@ it "handles all flags in any order"
   parse_new_args --remote "hotfix/crash" --full
   assert_eq "hotfix/crash:true:true" "$PARSED_BRANCH:$PARSED_FULL:$PARSED_REMOTE"
 
-eval "$(sed -n '/^validate_worktree_name()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
+load_fn validate_worktree_name
 
 it "validate_worktree_name accepts plain folder names, rejects paths and shell metacharacters"
   r=""
@@ -191,7 +191,7 @@ it "validate_worktree_name accepts plain folder names, rejects paths and shell m
   for n in ../../x a/b .. -rf 'x;rm' 'x$(id)' ''; do validate_worktree_name "$n" >/dev/null 2>&1; r+="$?"; done
   assert_eq "0001111111" "$r"
 
-eval "$(sed -n '/^check_reusable_worktree()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
+load_fn check_reusable_worktree
 
 it "check_reusable_worktree reuses only a worktree on the requested branch"
   repo="$TEST_DIR/wt-repo"

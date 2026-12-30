@@ -97,15 +97,15 @@ setup_renew_env() {
 }
 
 # Extract helper functions and cmd_renew from dev-start.sh
-eval "$(sed -n '/^get_remote_es_version()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
-eval "$(sed -n '/^get_kibana_version()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
-eval "$(sed -n '/^major_minor()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
-eval "$(sed -n '/^offer_cluster_create()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
-eval "$(sed -n '/^offer_cluster_replace()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
-eval "$(sed -n '/^handle_version_mismatch()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
-eval "$(sed -n '/^save_cluster_name_to_conf()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
-eval "$(sed -n '/^generate_remote_kibana_dev_yml()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
-eval "$(sed -n '/^cmd_renew()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
+load_fn get_remote_es_version
+load_fn get_kibana_version
+load_fn major_minor
+load_fn offer_cluster_create
+load_fn offer_cluster_replace
+load_fn handle_version_mismatch
+load_fn save_cluster_name_to_conf
+load_fn generate_remote_kibana_dev_yml
+load_fn cmd_renew
 
 
 # ══════════════════════════════════════════════════════════

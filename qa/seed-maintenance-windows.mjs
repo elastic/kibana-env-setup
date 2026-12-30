@@ -18,7 +18,7 @@
 //  run with no flags; override with --base-url / --user / --pass.
 //
 //  USAGE:
-//    node seed-maintenance-windows.mjs --base-url http://kibana-feat.local:5601
+//    node seed-maintenance-windows.mjs --base-url http://localhost:5601
 //    node seed-maintenance-windows.mjs --base-url ... --monitors 4 --windows 2
 //    node seed-maintenance-windows.mjs --reset-windows   # provision, then detach
 //                                                         # all windows from the
@@ -39,7 +39,7 @@ const NAME_PREFIX = 'qa-mw';
 
 function parseArgs(argv) {
   const a = {
-    baseUrl: process.env.QA_BASE_URL || 'http://kibana-feat.local:5601',
+    baseUrl: process.env.QA_BASE_URL || 'http://localhost:5601',
     user: process.env.QA_KIBANA_USERNAME || 'elastic',
     pass: process.env.QA_KIBANA_PASSWORD || 'changeme',
     monitors: 3,

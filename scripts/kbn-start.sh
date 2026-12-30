@@ -22,8 +22,8 @@
 #                      Ignored when remote ES is configured. Default: false.
 #
 #  EXAMPLES:
-#    kbn-start.sh main-cluster --kibana-port 5602 --es-port 9201 --host kibana-main.local
-#    kbn-start.sh feat-cluster --kibana-port 5601 --es-port 9200 --host kibana-feat.local
+#    kbn-start.sh main-cluster --kibana-port 5602 --es-port 9201 --host localhost
+#    kbn-start.sh feat-cluster --kibana-port 5601 --es-port 9200 --host localhost
 #    kbn-start.sh slo-crash    --kibana-port 5603 --es-port 9202
 #    KBN_EXTRA_ARGS="--mockIdpPlugin.enabled=false" kbn-start.sh main
 # ============================================================
@@ -33,7 +33,8 @@ set -euo pipefail
 KIBANA_DEV_CONF="$HOME/.kibana-dev.conf"
 [[ -f "$KIBANA_DEV_CONF" ]] && source "$KIBANA_DEV_CONF"
 
-ES_DATA_BASE="${ES_DATA_BASE:-$HOME/Documents/Development/es_data}"
+DEV_ROOT="${DEV_ROOT:-$HOME/Documents/Development}"   # same default as dev-start.sh
+ES_DATA_BASE="${ES_DATA_BASE:-$DEV_ROOT/es_data}"
 TRIGGER_STRING="succ kbn/es setup complete"
 
 # ── DEFAULTS ──────────────────────────────────────────────
@@ -129,7 +130,9 @@ echo ""
 echo "▶ Switching node version..."
 export NVM_DIR="$HOME/.nvm"
 [[ -s "$NVM_DIR/nvm.sh" ]] && source "$NVM_DIR/nvm.sh"
-nvm use
+# `nvm install` reads .nvmrc, installs that version if it is missing (first start of a branch
+# on a new Node), then uses it. When it is installed already it behaves like `nvm use`.
+nvm install
 
 # ── Package manager (yarn vs pnpm) ────────────────────────
 # Newer Kibana branches (e.g. 9.5.x) use pnpm; older ones (e.g. 9.6.0 at the time
@@ -178,7 +181,7 @@ if [[ -n "$SERVERLESS_TYPE" ]]; then
   # `${PM} es serverless` runs ES in Docker; `${PM} serverless-<type>` runs Kibana.
   # (replaces the two manual tabs: `yarn es serverless --projectType oblt` + `yarn serverless-oblt`)
   if ! docker info >/dev/null 2>&1; then
-    echo "Error: Docker is not running — serverless ES needs it. Start Docker Desktop and re-run." >&2
+    echo "Error: Docker is not running — serverless ES needs it. Start Docker Desktop or Rancher Desktop and re-run." >&2
     exit 1
   fi
   # Serverless ES is secured with fixed dev credentials; poll health with them (a bare
@@ -285,7 +288,7 @@ if [[ -n "$SERVERLESS_TYPE" ]]; then
     echo "⚠  SERVERLESS_TAKEOVER: stopping the serverless cluster of the session on ES port ${SL_OWNER_PORT}."
     if [[ -n "$SL_OLD_KBN_PORT" && "$SL_OLD_KBN_PORT" != "$KIBANA_PORT" ]]; then
       echo "   Also stopping its Kibana on :${SL_OLD_KBN_PORT} (it can't work without that ES)."
-      lsof -ti ":${SL_OLD_KBN_PORT}" 2>/dev/null | xargs kill 2>/dev/null || true
+      lsof -ti ":${SL_OLD_KBN_PORT}" -sTCP:LISTEN 2>/dev/null | xargs kill 2>/dev/null || true
     fi
     echo "   That tmux session stays open — kill it with dev-start.sh kill <branch> when done."
   fi
@@ -321,7 +324,13 @@ if [[ -n "$SERVERLESS_TYPE" ]]; then
           "export NVM_DIR=\"\$HOME/.nvm\" && [[ -s \"\$NVM_DIR/nvm.sh\" ]] && source \"\$NVM_DIR/nvm.sh\" && nvm use" \
           C-m
         sleep 2
-        # No per-port cookie flag here: serverless Kibana manages its own session config.
+        # No per-port cookie flag here, although serverless Kibana accepts xpack.security.cookieName:
+        # every start recreates the UIAM state (es serverless --kill), so a fixed name goes stale just
+        # like "sid", and a per-start name would pile up ignored cookies until the headers are too big.
+        # The stale cookie makes login fail with a 400, so say how to get past it instead.
+        tmux send-keys -t "$TMUX_TARGET_PANE" \
+          "echo \"Tip: login fails with a 400 (AUTHENTICATION.USER)? Clear the localhost cookies or use a private window.\"" \
+          C-m
         tmux send-keys -t "$TMUX_TARGET_PANE" \
           "${PM} serverless-${SERVERLESS_TYPE} --no-base-path --host=${KIBANA_HOST} --port=${KIBANA_PORT} --elasticsearch.hosts=https://localhost:${ES_PORT} ${KBN_EXTRA_ARGS}" \
           C-m

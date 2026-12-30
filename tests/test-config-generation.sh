@@ -16,7 +16,7 @@ source "$_SELF_DIR/test-helpers.sh"
 # (which would trigger the router at the bottom)
 # Use the tracked example, not the gitignored local template (it holds secrets and may
 # be missing or customised), so the tests behave the same on every machine and in CI.
-TEMPLATE="$PROJECT_DIR/kibana.dev.yml.template.example"
+TEMPLATE="$PROJECT_DIR/config/kibana.dev.yml.template.example"
 
 # Colors needed by the functions
 RED=$'\033[0;31m'
@@ -27,8 +27,8 @@ BOLD=$'\033[1m'
 NC=$'\033[0m'
 
 # Extract functions from dev-start.sh
-eval "$(sed -n '/^generate_kibana_dev_yml()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
-eval "$(sed -n '/^generate_remote_kibana_dev_yml()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
+load_fn generate_kibana_dev_yml
+load_fn generate_remote_kibana_dev_yml
 
 
 # ══════════════════════════════════════════════════════════
@@ -226,9 +226,9 @@ it "port stays consistent after local→remote→local"
 #  SERVERLESS CONFIG (--serverless flag)
 # ══════════════════════════════════════════════════════════
 
-eval "$(sed -n '/^generate_serverless_kibana_dev_yml()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
-eval "$(sed -n '/^get_serverless_type()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
-eval "$(sed -n '/^parse_serverless_flag()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
+load_fn generate_serverless_kibana_dev_yml
+load_fn get_serverless_type
+load_fn parse_serverless_flag
 
 describe "generate_serverless_kibana_dev_yml"
 
@@ -241,8 +241,35 @@ it "writes ports in the format the restart/list/status greps expect, plus the ty
   es_port=$(grep -E "^ *- \"?https?://localhost:" "$yml" | head -1 | sed 's|.*://localhost:||' | tr -d ' "')
   assert_eq "5603/9202/security" "$port/$es_port/$(get_serverless_type "$worktree")"
 
-it "contains no stateful-only xpack keys"
-  assert_file_not_contains "$yml" "^xpack\."
+it "has only the Fleet host and output xpack keys (private location), on this instance's ports"
+  keys=$(grep -E "^xpack\." "$yml" | sed 's/:.*//' | tr '\n' ' ')
+  hosts=$(grep -E "host_urls:|^ *hosts:" "$yml" | sed "s/.*\['//; s/'\].*//" | tr '\n' ' ')
+  assert_eq "xpack.fleet.fleetServerHosts xpack.fleet.outputs |http://host.docker.internal:8222 https://host.docker.internal:9202 " "$keys|$hosts"
+
+it "writes no xpack keys for the es project type (no Fleet there)"
+  worktree="$TEST_DIR/worktree-serverless-es"
+  generate_serverless_kibana_dev_yml "$worktree" 5603 9202 es > /dev/null 2>&1
+  assert_file_not_contains "$worktree/config/kibana.dev.yml" "^xpack\."
+
+it "copies the xpack.actions.preconfigured block from the template, only that block"
+  fake_template="$TEST_DIR/template-with-llm.yml"
+  printf '%s\n' 'server:' '  port: __KIBANA_PORT__' '' 'xpack.actions.preconfigured:' '  fake-llm:' '    actionTypeId: .gen-ai' '    secrets:' '      apiKey: FAKE-KEY' '' '# next section' 'xpack.fleet.packages:' '  - name: fleet_server' > "$fake_template"
+  worktree="$TEST_DIR/worktree-serverless-llm"
+  saved_template="$TEMPLATE"; TEMPLATE="$fake_template"
+  generate_serverless_kibana_dev_yml "$worktree" 5603 9202 es > "$TEST_DIR/llm-output.txt" 2>&1
+  TEMPLATE="$saved_template"
+  yml="$worktree/config/kibana.dev.yml"
+  have_block=$(grep -c "fake-llm:" "$yml")
+  other_keys=$(grep -c "xpack.fleet.packages\|next section" "$yml")
+  assert_eq "1/0" "$have_block/$other_keys"
+
+it "never prints the API key while copying the block"
+  assert_file_not_contains "$TEST_DIR/llm-output.txt" "FAKE-KEY"
+
+it "writes no LLM block when the template has none"
+  worktree="$TEST_DIR/worktree-serverless-nollm"
+  generate_serverless_kibana_dev_yml "$worktree" 5603 9202 es > /dev/null 2>&1
+  assert_file_not_contains "$worktree/config/kibana.dev.yml" "xpack.actions"
 
 it "get_serverless_type is empty for a stateful config"
   worktree="$TEST_DIR/worktree-serverless-2"
@@ -257,7 +284,7 @@ it "parse_serverless_flag defaults to oblt, accepts =type, rejects unknown"
   parse_serverless_flag "--serverless=bogus" > /dev/null 2>&1; rc=$?
   assert_eq "oblt/es/1" "$a/$b/$rc"
 
-eval "$(sed -n '/^ensure_no_other_serverless_es()/,/^}/p' "$PROJECT_DIR/dev-start.sh")"
+load_fn ensure_no_other_serverless_es
 
 it "ensure_no_other_serverless_es: allows none/own port, refuses another session's ES unless SERVERLESS_TAKEOVER"
   serverless_es_owner_port() { echo "$MOCK_OWNER"; }   # mock docker
